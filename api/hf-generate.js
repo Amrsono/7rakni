@@ -12,9 +12,9 @@ const CORS_HEADERS = {
 // Map of HuggingFace Space IDs and endpoints for each task type
 const HF_SPACES = {
   'text-to-video': {
-    space: 'mediasynthesismuseum/modelscope-text-to-video',
-    api: '/generate',
-    description: 'ModelScope Text-to-Video'
+    space: 'Lightricks/ltx-video-distilled',
+    api: '/text_to_video',
+    description: 'LTX Video Distilled'
   },
   'image-to-video': {
     space: 'multimodalart/stable-video-diffusion',
@@ -91,10 +91,19 @@ export default async function handler(req, res) {
     switch (type) {
       case 'text-to-video':
         args = [
-          input.prompt,  // prompt
-          -1,            // seed (random)
-          16,            // num_frames (keep low for speed)
-          10             // num_inference_steps (keep low for speed)
+          input.prompt,       // prompt
+          'worst quality, inconsistent motion, blurry, jittery, distorted', // negative_prompt
+          null,               // input_image_filepath
+          null,               // input_video_filepath
+          512,                // height_ui
+          704,                // width_ui
+          'text-to-video',    // mode
+          2,                  // duration_ui
+          9,                  // ui_frames_to_use
+          -1,                 // seed_ui
+          true,               // randomize_seed
+          3,                  // ui_guidance_scale
+          true                // improve_texture_flag
         ];
         break;
 
