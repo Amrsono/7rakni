@@ -2423,7 +2423,9 @@ function LipSyncControls({
     if (closeMobileControls) closeMobileControls();
 
     if (apiMode !== 'demo') {
-      if (!audioFile && inputType === 'audio') return alert('Please upload an audio file first.');
+      if (!audioFile) {
+        return alert('Please upload an audio file. Text-to-speech audio generation is currently under development.');
+      }
       
       setIsGenerating(true);
       setLogs([]);
@@ -2432,9 +2434,17 @@ function LipSyncControls({
         const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         setLogs(prev => [...prev, { time, message: msg }]);
       };
+
+      const getValidUrl = (url) => {
+        if (!url) return null;
+        if (url.startsWith('http') || url.startsWith('data:') || url.startsWith('blob:')) return url;
+        if (url.startsWith('/')) return window.location.origin + url;
+        return window.location.origin + '/' + url;
+      };
+
       const inputPayload = { 
-        image: avatar?.preview || avatarLipsync, 
-        audio: audioFile?.preview || 'data:audio/mp3;base64,...' 
+        image: getValidUrl(avatar?.preview || avatarLipsync), 
+        audio: audioFile.preview 
       };
       const onComplete = (videoUrl) => {
         setIsGenerating(false);
