@@ -1,0 +1,2493 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  Video,
+  Image as ImageIcon,
+  Sparkles,
+  Mic,
+  Volume2,
+  FolderOpen,
+  Upload,
+  Play,
+  Pause,
+  Plus,
+  Trash2,
+  Maximize2,
+  Settings,
+  ChevronRight,
+  Loader2,
+  Download,
+  RefreshCw,
+  SlidersHorizontal,
+  Sparkle,
+  ArrowRightLeft,
+  Menu,
+  X,
+  FileVideo,
+  Info
+} from 'lucide-react';
+
+// Import local assets pre-generated using generate_image
+import characterBase from './assets/character_base.png';
+import characterUpscaled from './assets/character_upscaled.png';
+import photoScratched from './assets/photo_scratched.png';
+import photoRestored from './assets/photo_restored.png';
+import videoFrame from './assets/video_frame.png';
+import avatarLipsync from './assets/avatar_lipsync.png';
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState('text-to-video');
+  const [gallery, setGallery] = useState([]);
+  const [isMobileSheetOpen, setIsMobileSheetOpen] = useState(false);
+  const [logs, setLogs] = useState([]);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [currentOutput, setCurrentOutput] = useState(null);
+
+  // API Config States
+  const [apiToken, setApiToken] = useState(localStorage.getItem('7rakni_api_token') || '');
+  const [isServerKeySet, setIsServerKeySet] = useState(false);
+  const [apiMode, setApiMode] = useState('demo');
+
+  // Initialize Gallery with mock items in LocalStorage if empty
+  useEffect(() => {
+    const saved = localStorage.getItem('7rakni_gallery');
+    if (saved) {
+      setGallery(JSON.parse(saved));
+    } else {
+      const initial = [
+        {
+          id: 1,
+          type: 'Video',
+          prompt: 'Breathtaking cinematic spaceship traveling through purple and cyan nebula',
+          src: videoFrame,
+          aspect: '16:9',
+          style: 'Cinematic',
+          date: '2026-07-11',
+          seed: '3482710493'
+        },
+        {
+          id: 2,
+          type: 'Image',
+          prompt: 'Cyberpunk character with neon blue highlights, close up portrait',
+          src: characterBase,
+          aspect: '1:1',
+          style: 'Cyberpunk',
+          date: '2026-07-11',
+          seed: '884729011'
+        },
+        {
+          id: 3,
+          type: 'Restoration',
+          prompt: 'Restored vintage portrait of historical figure',
+          src: photoRestored,
+          aspect: '4:5',
+          style: 'Realistic',
+          date: '2026-07-11',
+          seed: '22948175'
+        }
+      ];
+      setGallery(initial);
+      localStorage.setItem('7rakni_gallery', JSON.stringify(initial));
+    }
+  }, []);
+
+  // Detect server-side token availability
+  useEffect(() => {
+    const detectServerToken = async () => {
+      try {
+        const response = await fetch('/api/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        });
+        // If server returns 400 (missing fields), it means it passed the token check -> server key exists!
+        // If it returns 401, it means no token is set on server.
+        if (response.status === 400) {
+          setIsServerKeySet(true);
+        } else {
+          setIsServerKeySet(false);
+        }
+      } catch (e) {
+        setIsServerKeySet(false);
+      }
+    };
+    detectServerToken();
+  }, []);
+
+  // Determine active API Mode
+  useEffect(() => {
+    if (apiToken) {
+      setApiMode('live-local');
+    } else if (isServerKeySet) {
+      setApiMode('live-server');
+    } else {
+      setApiMode('demo');
+    }
+  }, [apiToken, isServerKeySet]);
+
+  // Save to Gallery helper
+  const saveToGallery = (type, prompt, src, extras = {}) => {
+    const newItem = {
+      id: Date.now(),
+      type,
+      prompt,
+      src,
+      date: new Date().toISOString().split('T')[0],
+      seed: Math.floor(Math.random() * 9999999999).toString(),
+      ...extras
+    };
+    const updated = [newItem, ...gallery];
+    setGallery(updated);
+    localStorage.setItem('7rakni_gallery', JSON.stringify(updated));
+  };
+
+  // Run simulated logs sequence (offline fallback)
+  const triggerLogSequence = (steps, onComplete) => {
+    setIsGenerating(true);
+    setLogs([]);
+    let currentStep = 0;
+    
+    const interval = setInterval(() => {
+      if (currentStep < steps.length) {
+        const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        setLogs(prev => [...prev, { time, message: steps[currentStep] }]);
+        currentStep++;
+      } else {
+        clearInterval(interval);
+        setIsGenerating(false);
+        if (onComplete) onComplete();
+      }
+    }, 1200);
+  };
+
+  // Live generation API handler with polling support
+  const runLiveGeneration = async (type, input, onProgressLog, onComplete, onError) => {
+    const localToken = localStorage.getItem('7rakni_api_token') || '';
+    
+    try {
+      onProgressLog("Initializing API gateway request...");
+      const response = await fetch('/api/generate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-replicate-token': localToken
+        },
+        body: JSON.stringify({ type, input })
+      });
+
+      const prediction = await response.json();
+      if (!response.ok) {
+        throw new Error(prediction.error || 'Server returned an error starting prediction');
+      }
+
+      onProgressLog(`Prediction created. Task ID: ${prediction.id.substring(0, 8)}...`);
+      onProgressLog(`Model state: ${prediction.status}`);
+
+      // Start Polling
+      let checkCount = 0;
+      
+      const pollInterval = setInterval(async () => {
+        try {
+          checkCount++;
+          const checkResponse = await fetch(`/api/check?id=${prediction.id}`, {
+            headers: {
+              'x-replicate-token': localToken
+            }
+          });
+          const checkData = await checkResponse.json();
+          
+          if (!checkResponse.ok) {
+            clearInterval(pollInterval);
+            throw new Error(checkData.error || 'Polling check failed');
+          }
+
+          onProgressLog(`[Model Status]: ${checkData.status}...`);
+
+          if (checkData.status === 'succeeded') {
+            clearInterval(pollInterval);
+            const output = checkData.output;
+            let finalUrl = '';
+            if (Array.isArray(output)) {
+              finalUrl = output[0];
+            } else {
+              finalUrl = output;
+            }
+            onProgressLog(`Generation completed! Fetching media asset.`);
+            onComplete(finalUrl);
+          } else if (checkData.status === 'failed') {
+            clearInterval(pollInterval);
+            onError(new Error(checkData.error || 'Model generation failed on Replicate.'));
+          } else if (checkData.status === 'canceled') {
+            clearInterval(pollInterval);
+            onError(new Error('Generation canceled.'));
+          }
+
+          if (checkCount > 120) { // 5-minute timeout
+            clearInterval(pollInterval);
+            onError(new Error('Task timed out after 5 minutes.'));
+          }
+
+        } catch (pollErr) {
+          clearInterval(pollInterval);
+          onError(pollErr);
+        }
+      }, 2500);
+
+    } catch (err) {
+      onError(err);
+    }
+  };
+
+  return (
+    <div className="app-container">
+      {/* Sidebar - Desktop only */}
+      <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
+
+      {/* Main content body */}
+      <main className="main-viewport">
+        {/* Header containing mobile hamburger and API badge */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', flexWrap: 'wrap', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div className="mobile-brand" style={{ display: 'none', alignItems: 'center', gap: '10px' }}>
+              <div className="brand-logo" style={{ width: '32px', height: '32px', fontSize: '1.1rem' }}>7</div>
+              <div className="brand-name" style={{ fontSize: '1.2rem' }}>7rakni</div>
+            </div>
+            
+            {/* API Status widget */}
+            <ApiStatusBadge apiMode={apiMode} setActiveTab={setActiveTab} />
+          </div>
+          
+          <div style={{ display: 'flex', gap: '8px' }}>
+            <button className={`btn btn-secondary btn-icon ${activeTab === 'settings' ? 'active' : ''}`} onClick={() => setActiveTab('settings')} title="Settings">
+              <Settings size={20} />
+            </button>
+            <button 
+              className="btn btn-secondary btn-icon" 
+              id="mobile-menu-trigger"
+              style={{ display: 'none' }}
+              onClick={() => setIsMobileSheetOpen(true)}
+            >
+              <Menu size={20} />
+            </button>
+          </div>
+        </div>
+
+        {/* Dynamic Views */}
+        {activeTab === 'text-to-video' && (
+          <TextToVideoView 
+            isGenerating={isGenerating} 
+            triggerLogSequence={triggerLogSequence} 
+            logs={logs}
+            currentOutput={currentOutput}
+            setCurrentOutput={setCurrentOutput}
+            saveToGallery={saveToGallery}
+            openMobileControls={() => setIsMobileSheetOpen(true)}
+            apiMode={apiMode}
+            runLiveGeneration={runLiveGeneration}
+            setLogs={setLogs}
+            setIsGenerating={setIsGenerating}
+          />
+        )}
+        {activeTab === 'image-to-video' && (
+          <ImageToVideoView 
+            isGenerating={isGenerating} 
+            triggerLogSequence={triggerLogSequence} 
+            logs={logs}
+            currentOutput={currentOutput}
+            setCurrentOutput={setCurrentOutput}
+            saveToGallery={saveToGallery}
+            openMobileControls={() => setIsMobileSheetOpen(true)}
+            apiMode={apiMode}
+            runLiveGeneration={runLiveGeneration}
+            setLogs={setLogs}
+            setIsGenerating={setIsGenerating}
+          />
+        )}
+        {activeTab === 'omni-gen' && (
+          <OmniGenView 
+            isGenerating={isGenerating} 
+            triggerLogSequence={triggerLogSequence} 
+            logs={logs}
+            currentOutput={currentOutput}
+            setCurrentOutput={setCurrentOutput}
+            saveToGallery={saveToGallery}
+            openMobileControls={() => setIsMobileSheetOpen(true)}
+            apiMode={apiMode}
+            runLiveGeneration={runLiveGeneration}
+            setLogs={setLogs}
+            setIsGenerating={setIsGenerating}
+          />
+        )}
+        {activeTab === 'image-editor' && (
+          <ImageEditorView 
+            isGenerating={isGenerating} 
+            triggerLogSequence={triggerLogSequence} 
+            logs={logs}
+            currentOutput={currentOutput}
+            setCurrentOutput={setCurrentOutput}
+            saveToGallery={saveToGallery}
+            openMobileControls={() => setIsMobileSheetOpen(true)}
+            apiMode={apiMode}
+            runLiveGeneration={runLiveGeneration}
+            setLogs={setLogs}
+            setIsGenerating={setIsGenerating}
+          />
+        )}
+        {activeTab === 'lip-sync' && (
+          <LipSyncView 
+            isGenerating={isGenerating} 
+            triggerLogSequence={triggerLogSequence} 
+            logs={logs}
+            currentOutput={currentOutput}
+            setCurrentOutput={setCurrentOutput}
+            saveToGallery={saveToGallery}
+            openMobileControls={() => setIsMobileSheetOpen(true)}
+            apiMode={apiMode}
+            runLiveGeneration={runLiveGeneration}
+            setLogs={setLogs}
+            setIsGenerating={setIsGenerating}
+          />
+        )}
+        {activeTab === 'gallery' && (
+          <GalleryView gallery={gallery} setGallery={setGallery} />
+        )}
+        {activeTab === 'settings' && (
+          <SettingsView 
+            apiToken={apiToken} 
+            setApiToken={setApiToken} 
+            isServerKeySet={isServerKeySet} 
+            apiMode={apiMode}
+          />
+        )}
+      </main>
+
+      {/* Bottom Nav Bar - Mobile only */}
+      <BottomNav activeTab={activeTab} setActiveTab={setActiveTab} />
+
+      {/* Mobile Drawer Slide-up Sheet */}
+      <div className={`mobile-sheet-overlay ${isMobileSheetOpen ? 'active' : ''}`} onClick={() => setIsMobileSheetOpen(false)}>
+        <div className="mobile-sheet" onClick={e => e.stopPropagation()}>
+          <div className="mobile-sheet-handle"></div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+            <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: 700 }}>Tool Parameters</h3>
+            <button className="btn btn-secondary btn-icon" onClick={() => setIsMobileSheetOpen(false)} style={{ width: '32px', height: '32px' }}>
+              <X size={16} />
+            </button>
+          </div>
+          {/* Inject parameters form based on active tab */}
+          {activeTab === 'text-to-video' && (
+            <TextToVideoControls 
+              isGenerating={isGenerating} 
+              triggerLogSequence={triggerLogSequence} 
+              setCurrentOutput={setCurrentOutput}
+              saveToGallery={saveToGallery}
+              closeMobileControls={() => setIsMobileSheetOpen(false)}
+              apiMode={apiMode}
+              runLiveGeneration={runLiveGeneration}
+              setLogs={setLogs}
+              setIsGenerating={setIsGenerating}
+            />
+          )}
+          {activeTab === 'image-to-video' && (
+            <ImageToVideoControls 
+              isGenerating={isGenerating} 
+              triggerLogSequence={triggerLogSequence} 
+              setCurrentOutput={setCurrentOutput}
+              saveToGallery={saveToGallery}
+              closeMobileControls={() => setIsMobileSheetOpen(false)}
+              apiMode={apiMode}
+              runLiveGeneration={runLiveGeneration}
+              setLogs={setLogs}
+              setIsGenerating={setIsGenerating}
+            />
+          )}
+          {activeTab === 'omni-gen' && (
+            <OmniGenControls 
+              isGenerating={isGenerating} 
+              triggerLogSequence={triggerLogSequence} 
+              setCurrentOutput={setCurrentOutput}
+              saveToGallery={saveToGallery}
+              closeMobileControls={() => setIsMobileSheetOpen(false)}
+              apiMode={apiMode}
+              runLiveGeneration={runLiveGeneration}
+              setLogs={setLogs}
+              setIsGenerating={setIsGenerating}
+            />
+          )}
+          {activeTab === 'image-editor' && (
+            <ImageEditorControls 
+              isGenerating={isGenerating} 
+              triggerLogSequence={triggerLogSequence} 
+              setCurrentOutput={setCurrentOutput}
+              saveToGallery={saveToGallery}
+              closeMobileControls={() => setIsMobileSheetOpen(false)}
+              apiMode={apiMode}
+              runLiveGeneration={runLiveGeneration}
+              setLogs={setLogs}
+              setIsGenerating={setIsGenerating}
+            />
+          )}
+          {activeTab === 'lip-sync' && (
+            <LipSyncControls 
+              isGenerating={isGenerating} 
+              triggerLogSequence={triggerLogSequence} 
+              setCurrentOutput={setCurrentOutput}
+              saveToGallery={saveToGallery}
+              closeMobileControls={() => setIsMobileSheetOpen(false)}
+              apiMode={apiMode}
+              runLiveGeneration={runLiveGeneration}
+              setLogs={setLogs}
+              setIsGenerating={setIsGenerating}
+            />
+          )}
+        </div>
+      </div>
+      
+      {/* Adding custom responsive styles dynamically for mobile header */}
+      <style>{`
+        @media (max-width: 768px) {
+          .mobile-brand {
+            display: flex !important;
+          }
+          #mobile-menu-trigger {
+            display: flex !important;
+          }
+        }
+      `}</style>
+    </div>
+  );
+}
+
+// ==========================================
+// 1. SYSTEM NAVIGATION COMPONENTS
+// ==========================================
+
+function Sidebar({ activeTab, setActiveTab }) {
+  const menuItems = [
+    { id: 'text-to-video', label: 'Text to Video', icon: <Video /> },
+    { id: 'image-to-video', label: 'Image to Video', icon: <FileVideo /> },
+    { id: 'omni-gen', label: 'Reference / Omni', icon: <Sparkle /> },
+    { id: 'image-editor', label: 'Image Gen & Editor', icon: <Sparkles /> },
+    { id: 'lip-sync', label: 'Lip Sync AI', icon: <Mic /> },
+    { id: 'gallery', label: 'Project Gallery', icon: <FolderOpen /> },
+  ];
+
+  return (
+    <aside className="sidebar">
+      <div className="brand" onClick={() => setActiveTab('text-to-video')} style={{ cursor: 'pointer' }}>
+        <div className="brand-logo">7</div>
+        <span className="brand-name">7rakni</span>
+      </div>
+      
+      <nav className="nav-menu">
+        {menuItems.map(item => (
+          <button
+            key={item.id}
+            className={`nav-item ${activeTab === item.id ? 'active' : ''}`}
+            onClick={() => setActiveTab(item.id)}
+          >
+            {item.icon}
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </nav>
+
+      <div className="sidebar-footer" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <button
+          className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
+          onClick={() => setActiveTab('settings')}
+          style={{ width: '100%', border: '1px solid transparent' }}
+        >
+          <Settings />
+          <span>Admin Settings</span>
+        </button>
+        
+        <div className="profile-card" style={{ padding: '0 8px' }}>
+          <div className="profile-img" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <span style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--color-primary)' }}>AI</span>
+          </div>
+          <div className="profile-info">
+            <span className="profile-name">Creator Workspace</span>
+            <span className="profile-role">Pro Account</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function BottomNav({ activeTab, setActiveTab }) {
+  const menuItems = [
+    { id: 'text-to-video', label: 'T-Video', icon: <Video size={20} /> },
+    { id: 'image-to-video', label: 'I-Video', icon: <FileVideo size={20} /> },
+    { id: 'omni-gen', label: 'Omni', icon: <Sparkle size={20} /> },
+    { id: 'image-editor', label: 'Editor', icon: <Sparkles size={20} /> },
+    { id: 'lip-sync', label: 'LipSync', icon: <Mic size={20} /> },
+    { id: 'gallery', label: 'Gallery', icon: <FolderOpen size={20} /> },
+  ];
+
+  return (
+    <nav className="bottom-nav">
+      {menuItems.map(item => (
+        <button
+          key={item.id}
+          className={`bottom-nav-item ${activeTab === item.id ? 'active' : ''}`}
+          onClick={() => setActiveTab(item.id)}
+        >
+          {item.icon}
+          <span>{item.label}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+function ApiStatusBadge({ apiMode, setActiveTab }) {
+  let label = "Demo Mode";
+  let dotColor = "#f59e0b";
+
+  if (apiMode === 'live-local') {
+    label = "Live (Local Key)";
+    dotColor = "#10b981";
+  } else if (apiMode === 'live-server') {
+    label = "Live (Server Key)";
+    dotColor = "#10b981";
+  }
+
+  return (
+    <div 
+      onClick={() => setActiveTab('settings')}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '6px',
+        padding: '6px 12px',
+        borderRadius: '20px',
+        fontSize: '0.78rem',
+        fontWeight: '600',
+        cursor: 'pointer',
+        background: 'rgba(255, 255, 255, 0.03)',
+        border: '1px solid var(--border-glass)',
+        transition: 'var(--transition)',
+        color: 'var(--color-text)'
+      }}
+      className="api-badge-glow"
+    >
+      <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: dotColor, boxShadow: `0 0 8px ${dotColor}` }}></span>
+      <span>{label}</span>
+    </div>
+  );
+}
+
+function ConsoleLogs({ logs }) {
+  const containerRef = useRef(null);
+
+  useEffect(() => {
+    if (containerRef.current) {
+      containerRef.current.scrollTop = containerRef.current.scrollHeight;
+    }
+  }, [logs]);
+
+  if (logs.length === 0) return null;
+
+  return (
+    <div className="console-logs" ref={containerRef}>
+      {logs.map((log, i) => (
+        <div key={i} className="log-line">
+          <span className="log-time">[{log.time}]</span>
+          <span>{log.message}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Custom Drag and Drop Uploader Component
+function FileUploader({ accept, file, setFile, title = "Drag & drop image", subtitle = "Supports PNG, JPG, WEBP up to 10MB" }) {
+  const [dragActive, setDragActive] = useState(false);
+  const inputRef = useRef(null);
+
+  const handleDrag = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.type === "dragenter" || e.type === "dragover") {
+      setDragActive(true);
+    } else if (e.type === "dragleave") {
+      setDragActive(false);
+    }
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragActive(false);
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+      const fileReader = new FileReader();
+      fileReader.onload = () => {
+        setFile({ file: e.dataTransfer.files[0], preview: fileReader.result });
+      };
+      fileReader.readAsDataURL(e.dataTransfer.files[0]);
+    }
+  };
+
+  const handleFileChange = (e) => {
+    if (e.target.files && e.target.files[0]) {
+      const fileReader = new FileReader();
+      fileReader.onload = () => {
+        setFile({ file: e.target.files[0], preview: fileReader.result });
+      };
+      fileReader.readAsDataURL(e.target.files[0]);
+    }
+  };
+
+  return (
+    <div
+      className={`upload-zone ${dragActive ? 'drag-active' : ''}`}
+      onDragEnter={handleDrag}
+      onDragOver={handleDrag}
+      onDragLeave={handleDrag}
+      onDrop={handleDrop}
+      onClick={() => inputRef.current.click()}
+    >
+      <input
+        ref={inputRef}
+        type="file"
+        accept={accept}
+        style={{ display: 'none' }}
+        onChange={handleFileChange}
+      />
+      {file ? (
+        <div className="uploaded-preview-container" onClick={e => e.stopPropagation()}>
+          <img src={file.preview} alt="Uploaded" className="uploaded-preview" />
+          <button className="remove-upload" onClick={() => setFile(null)}>
+            <X size={16} />
+          </button>
+        </div>
+      ) : (
+        <>
+          <Upload className="upload-icon" size={32} />
+          <p className="upload-text">
+            <span>{title}</span> or click to upload
+          </p>
+          <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>{subtitle}</span>
+        </>
+      )}
+    </div>
+  );
+}
+
+// Split Screen Drag to Compare Slider Component
+function SliderSplit({ beforeImage, afterImage }) {
+  const [sliderPos, setSliderPos] = useState(50);
+  const containerRef = useRef(null);
+
+  const handleMove = (clientX) => {
+    if (!containerRef.current) return;
+    const rect = containerRef.current.getBoundingClientRect();
+    const x = clientX - rect.left;
+    const percentage = Math.max(0, Math.min(100, (x / rect.width) * 100));
+    setSliderPos(percentage);
+  };
+
+  const handleTouchMove = (e) => {
+    if (e.touches && e.touches[0]) {
+      handleMove(e.touches[0].clientX);
+    }
+  };
+
+  const handleMouseMove = (e) => {
+    if (e.buttons === 1) { // Only slide if mouse button is down
+      handleMove(e.clientX);
+    }
+  };
+
+  return (
+    <div 
+      className="split-slider-container" 
+      ref={containerRef}
+      onMouseMove={handleMouseMove}
+      onTouchMove={handleTouchMove}
+      onClick={e => handleMove(e.clientX)}
+    >
+      <div className="split-image-before">
+        <img src={beforeImage} alt="Before" />
+      </div>
+      
+      <div 
+        className="split-image-after" 
+        style={{ clipPath: `polygon(0 0, ${sliderPos}% 0, ${sliderPos}% 100%, 0 100%)` }}
+      >
+        <img src={afterImage} alt="After" />
+      </div>
+
+      <div className="split-handle" style={{ left: `${sliderPos}%` }} onMouseDown={e => e.preventDefault()}>
+        <div className="split-handle-btn">
+          <ArrowRightLeft size={14} />
+        </div>
+      </div>
+      
+      <div style={{ position: 'absolute', bottom: '12px', left: '12px', zIndex: 10, background: 'rgba(0,0,0,0.6)', padding: '4px 8px', borderRadius: '4px', fontSize: '0.7rem' }}>
+        Original
+      </div>
+      <div style={{ position: 'absolute', bottom: '12px', right: '12px', zIndex: 10, background: 'rgba(0,0,0,0.6)', padding: '4px 8px', borderRadius: '4px', fontSize: '0.7rem' }}>
+        Processed
+      </div>
+    </div>
+  );
+}
+
+
+// ==========================================
+// 2. TEXT TO VIDEO TAB VIEW & CONTROLS
+// ==========================================
+
+function TextToVideoView({ 
+  isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
+  apiMode, runLiveGeneration, setLogs, setIsGenerating
+}) {
+  return (
+    <div className="workspace-grid">
+      <div className="control-panel glass-panel">
+        <div className="panel-header">
+          <h2 className="panel-title">Text to Video</h2>
+          <p className="panel-subtitle">Synthesize fluid motion clips from text scripts.</p>
+        </div>
+        <TextToVideoControls 
+          isGenerating={isGenerating} 
+          triggerLogSequence={triggerLogSequence} 
+          setCurrentOutput={setCurrentOutput}
+          saveToGallery={saveToGallery}
+          apiMode={apiMode}
+          runLiveGeneration={runLiveGeneration}
+          setLogs={setLogs}
+          setIsGenerating={setIsGenerating}
+        />
+      </div>
+
+      <div className="preview-panel">
+        <div className="preview-window glass-panel">
+          {isGenerating ? (
+            <div className="preview-placeholder">
+              <Loader2 className="animate-spin" size={48} style={{ color: 'var(--color-primary)' }} />
+              <p style={{ fontFamily: 'var(--font-display)', fontWeight: 600 }}>Synthesizing frames...</p>
+            </div>
+          ) : currentOutput ? (
+            <div className="split-slider-container">
+              <img 
+                src={currentOutput.src} 
+                alt="Generated Video Output" 
+                className="preview-media motion-zoom-pan" 
+              />
+              <div style={{ position: 'absolute', bottom: '16px', right: '16px', display: 'flex', gap: '8px', zIndex: 10 }}>
+                <button className="btn btn-secondary btn-icon" onClick={() => {
+                  saveToGallery('Video', currentOutput.prompt, currentOutput.src, { aspect: currentOutput.aspect, style: currentOutput.style });
+                  alert('Saved to Project Gallery!');
+                }}>
+                  <Download size={18} />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="preview-placeholder">
+              <Video size={48} />
+              <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: 700 }}>Render Sandbox</h3>
+              <p>Configure parameters on the left, then click Generate.</p>
+              <button className="btn btn-primary" onClick={openMobileControls} id="mobile-options-btn" style={{ display: 'none', marginTop: '10px' }}>
+                Open Parameters
+              </button>
+            </div>
+          )}
+        </div>
+
+        <ConsoleLogs logs={logs} />
+      </div>
+      
+      <style>{`
+        @media (max-width: 768px) {
+          #mobile-options-btn {
+            display: inline-flex !important;
+          }
+        }
+      `}</style>
+    </div>
+  );
+}
+
+function TextToVideoControls({ 
+  isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
+  apiMode, runLiveGeneration, setLogs, setIsGenerating
+}) {
+  const [prompt, setPrompt] = useState('Breathtaking space travel sequence, cinematic spaceship drifting near a supermassive black hole with purple dust clouds, photorealistic 8k, Unreal Engine 5 render');
+  const [aspectRatio, setAspectRatio] = useState('16:9');
+  const [style, setStyle] = useState('Cinematic');
+  const [motion, setMotion] = useState(65);
+  const [duration, setDuration] = useState(8);
+
+  const handleGenerate = (e) => {
+    e.preventDefault();
+    if (!prompt.trim()) return;
+
+    if (closeMobileControls) closeMobileControls();
+
+    if (apiMode !== 'demo') {
+      // Live Generation!
+      setIsGenerating(true);
+      setLogs([]);
+      
+      const log = (msg) => {
+        const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        setLogs(prev => [...prev, { time, message: msg }]);
+      };
+
+      runLiveGeneration(
+        'text-to-video',
+        { prompt, aspectRatio, motion },
+        (msg) => log(msg),
+        (videoUrl) => {
+          setIsGenerating(false);
+          setCurrentOutput({
+            src: videoUrl,
+            prompt: prompt,
+            aspect: aspectRatio,
+            style: style
+          });
+          saveToGallery('Video', prompt, videoUrl, { aspect: aspectRatio, style: style });
+        },
+        (err) => {
+          setIsGenerating(false);
+          log(`Error: ${err.message}`);
+          alert(`Live generation failed: ${err.message}. Falling back to simulation mode.`);
+          runFallbackSimulation();
+        }
+      );
+    } else {
+      runFallbackSimulation();
+    }
+  };
+
+  const runFallbackSimulation = () => {
+    const steps = [
+      "Analyzing text script prompt...",
+      "Extracting motion variables (Camera: Drift forward, Speed: 65)...",
+      "Initializing stable video diffusion model...",
+      "Generating keyframes (Aspect Ratio: " + aspectRatio + ", Style: " + style + ")...",
+      "Injecting latent noise structures...",
+      "Iterating temporal flow fields (Denoising step 10/25)...",
+      "Iterating temporal flow fields (Denoising step 20/25)...",
+      "Performing micro-optical frame interpolations...",
+      "Refining high-definition details...",
+      "Encoding 5-second video output successfully!"
+    ];
+
+    triggerLogSequence(steps, () => {
+      setCurrentOutput({
+        src: videoFrame,
+        prompt: prompt,
+        aspect: aspectRatio,
+        style: style
+      });
+    });
+  };
+
+  const ratios = [
+    { id: '16:9', label: '16:9 Landscape' },
+    { id: '9:16', label: '9:16 Portrait' },
+    { id: '1:1', label: '1:1 Square' },
+    { id: '2.39:1', label: '2.39:1 Cinema' },
+  ];
+
+  return (
+    <form className="control-panel" onSubmit={handleGenerate} style={{ overflowY: 'visible' }}>
+      <div className="form-group">
+        <label className="form-label">Prompt Structure</label>
+        <textarea
+          className="form-textarea"
+          placeholder="Detail subject, background, camera maneuvers, and styles..."
+          value={prompt}
+          onChange={e => setPrompt(e.target.value)}
+        />
+      </div>
+
+      <div className="form-group">
+        <label className="form-label">Aspect Ratio</label>
+        <div className="aspect-ratio-selector">
+          {ratios.map(ratio => (
+            <div
+              key={ratio.id}
+              className={`ratio-option ${aspectRatio === ratio.id ? 'active' : ''}`}
+              onClick={() => setAspectRatio(ratio.id)}
+            >
+              <div className="ratio-box" style={{ 
+                aspectRatio: ratio.id === '2.39:1' ? '2.39/1' : ratio.id.replace(':', '/')
+              }}></div>
+              <span style={{ fontSize: '0.65rem' }}>{ratio.id}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="form-group">
+        <label className="form-label">Visual Style</label>
+        <select className="form-select" value={style} onChange={e => setStyle(e.target.value)}>
+          <option>Cinematic</option>
+          <option>3D Render (Unreal 5)</option>
+          <option>Cyberpunk Anime</option>
+          <option>Vintage Film (Kodak 35mm)</option>
+          <option>Sci-fi Concept Painting</option>
+        </select>
+      </div>
+
+      <div className="slider-container">
+        <div className="slider-header">
+          <span className="form-label">Camera Motion Strength</span>
+          <span className="slider-val">{motion}%</span>
+        </div>
+        <input 
+          type="range" 
+          className="slider-input" 
+          min="10" 
+          max="100" 
+          value={motion}
+          onChange={e => setMotion(Number(e.target.value))}
+        />
+      </div>
+
+      <div className="slider-container">
+        <div className="slider-header">
+          <span className="form-label">Clip Duration</span>
+          <span className="slider-val">{duration}s</span>
+        </div>
+        <input 
+          type="range" 
+          className="slider-input" 
+          min="5" 
+          max="10" 
+          value={duration}
+          onChange={e => setDuration(Number(e.target.value))}
+        />
+      </div>
+
+      <button 
+        type="submit" 
+        className="btn btn-primary" 
+        style={{ marginTop: '12px' }}
+        disabled={isGenerating}
+      >
+        {isGenerating ? (
+          <>
+            <Loader2 className="animate-spin" size={18} />
+            <span>Rendering...</span>
+          </>
+        ) : (
+          <>
+            <Sparkles size={18} />
+            <span>Generate Video</span>
+          </>
+        )}
+      </button>
+    </form>
+  );
+}
+
+
+// ==========================================
+// 3. IMAGE TO VIDEO TAB VIEW & CONTROLS
+// ==========================================
+
+function ImageToVideoView({ 
+  isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
+  apiMode, runLiveGeneration, setLogs, setIsGenerating
+}) {
+  return (
+    <div className="workspace-grid">
+      <div className="control-panel glass-panel">
+        <div className="panel-header">
+          <h2 className="panel-title">Image to Video</h2>
+          <p className="panel-subtitle">Animate static photographs into fluid dynamic sequences.</p>
+        </div>
+        <ImageToVideoControls 
+          isGenerating={isGenerating} 
+          triggerLogSequence={triggerLogSequence} 
+          setCurrentOutput={setCurrentOutput}
+          saveToGallery={saveToGallery}
+          apiMode={apiMode}
+          runLiveGeneration={runLiveGeneration}
+          setLogs={setLogs}
+          setIsGenerating={setIsGenerating}
+        />
+      </div>
+
+      <div className="preview-panel">
+        <div className="preview-window glass-panel">
+          {isGenerating ? (
+            <div className="preview-placeholder">
+              <Loader2 className="animate-spin" size={48} style={{ color: 'var(--color-primary)' }} />
+              <p style={{ fontFamily: 'var(--font-display)', fontWeight: 600 }}>Calculating optical flow fields...</p>
+            </div>
+          ) : currentOutput ? (
+            <div className="split-slider-container">
+              <img 
+                src={currentOutput.src} 
+                alt="Animated Video Output" 
+                className="preview-media motion-zoom-pan" 
+              />
+              <div style={{ position: 'absolute', bottom: '16px', right: '16px', display: 'flex', gap: '8px', zIndex: 10 }}>
+                <button className="btn btn-secondary btn-icon" onClick={() => {
+                  saveToGallery('Video', currentOutput.prompt, currentOutput.src);
+                  alert('Saved to Project Gallery!');
+                }}>
+                  <Download size={18} />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="preview-placeholder">
+              <FileVideo size={48} />
+              <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: 700 }}>Animation Preview</h3>
+              <p>Configure parameters, place keyframes, and click Generate.</p>
+              <button className="btn btn-primary" onClick={openMobileControls} id="mobile-options-btn" style={{ display: 'none', marginTop: '10px' }}>
+                Open Parameters
+              </button>
+            </div>
+          )}
+        </div>
+
+        <ConsoleLogs logs={logs} />
+      </div>
+    </div>
+  );
+}
+
+function ImageToVideoControls({ 
+  isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
+  apiMode, runLiveGeneration, setLogs, setIsGenerating
+}) {
+  const [sourceImage, setSourceImage] = useState(null);
+  const [keyframes, setKeyframes] = useState([]);
+  const [motionStrength, setMotionStrength] = useState(50);
+  const [loopTransition, setLoopTransition] = useState(false);
+
+  const handleImageClick = (e) => {
+    if (keyframes.length >= 6) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * 100;
+    const y = ((e.clientY - rect.top) / rect.height) * 100;
+    const angle = Math.floor(Math.random() * 360);
+    setKeyframes([...keyframes, { id: Date.now(), x, y, angle }]);
+  };
+
+  const clearKeyframes = () => {
+    setKeyframes([]);
+  };
+
+  const handleGenerate = (e) => {
+    e.preventDefault();
+    if (!sourceImage) {
+      alert("Please upload a starting image first.");
+      return;
+    }
+
+    if (closeMobileControls) closeMobileControls();
+
+    if (apiMode !== 'demo') {
+      setIsGenerating(true);
+      setLogs([]);
+
+      const log = (msg) => {
+        const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        setLogs(prev => [...prev, { time, message: msg }]);
+      };
+
+      runLiveGeneration(
+        'image-to-video',
+        { image: sourceImage.preview, motion: motionStrength },
+        (msg) => log(msg),
+        (videoUrl) => {
+          setIsGenerating(false);
+          setCurrentOutput({
+            src: videoUrl,
+            prompt: 'Animate static reference image'
+          });
+          saveToGallery('Video', 'Animate static reference image', videoUrl);
+        },
+        (err) => {
+          setIsGenerating(false);
+          log(`Error: ${err.message}`);
+          alert(`Live image-to-video failed: ${err.message}. Falling back to simulation.`);
+          runFallbackSimulation();
+        }
+      );
+    } else {
+      runFallbackSimulation();
+    }
+  };
+
+  const runFallbackSimulation = () => {
+    const steps = [
+      "Analyzing static starting image boundaries...",
+      "Mapping active keyframe anchor coordinates (" + keyframes.length + " keyframes detected)...",
+      "Synthesizing motion vectors matching directional nodes...",
+      "Generating optical flow sequence...",
+      "Injecting temporal flow fields (Denoising step 10/20)...",
+      "Smoothing transition loops (Transition: " + (loopTransition ? "Yes" : "No") + ")...",
+      "Compiling video sequences..."
+    ];
+
+    triggerLogSequence(steps, () => {
+      setCurrentOutput({
+        src: sourceImage.preview,
+        prompt: `Animated static source asset with motion strength ${motionStrength}%`
+      });
+    });
+  };
+
+  return (
+    <form className="control-panel" onSubmit={handleGenerate}>
+      <div className="form-group">
+        <label className="form-label">Static Starting Asset</label>
+        {sourceImage ? (
+          <div className="uploaded-preview-container" style={{ position: 'relative' }}>
+            <img src={sourceImage.preview} alt="Start asset" className="uploaded-preview" />
+            <div className="keyframe-overlay" onClick={handleImageClick}>
+              {keyframes.map((kf, i) => (
+                <div key={kf.id}>
+                  <div 
+                    className="motion-marker" 
+                    style={{ top: `${kf.y}%`, left: `${kf.x}%` }}
+                  >
+                    {i + 1}
+                  </div>
+                  <div 
+                    className="motion-arrow" 
+                    style={{ 
+                      top: `${kf.y}%`, 
+                      left: `${kf.x}%`, 
+                      width: '40px', 
+                      transform: `rotate(${kf.angle}deg)` 
+                    }}
+                  ></div>
+                </div>
+              ))}
+            </div>
+            <button type="button" className="remove-upload" onClick={() => { setSourceImage(null); setKeyframes([]); }}>
+              <X size={16} />
+            </button>
+            <div style={{ position: 'absolute', bottom: '8px', left: '8px', zIndex: 10, background: 'rgba(0,0,0,0.7)', padding: '4px 8px', borderRadius: '4px', fontSize: '0.65rem' }}>
+              Tap on image to add motion paths
+            </div>
+          </div>
+        ) : (
+          <FileUploader 
+            accept="image/*" 
+            file={sourceImage} 
+            setFile={setFile => {
+              setSourceImage(setFile);
+              setKeyframes([]);
+            }} 
+          />
+        )}
+      </div>
+
+      {keyframes.length > 0 && (
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span style={{ fontSize: '0.78rem', color: 'var(--color-secondary)' }}>
+            {keyframes.length} Motion Node{keyframes.length > 1 ? 's' : ''} Placed
+          </span>
+          <button type="button" className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '0.75rem' }} onClick={clearKeyframes}>
+            Clear Nodes
+          </button>
+        </div>
+      )}
+
+      <div className="slider-container">
+        <div className="slider-header">
+          <span className="form-label">Motion Intensity</span>
+          <span className="slider-val">{motionStrength}%</span>
+        </div>
+        <input 
+          type="range" 
+          className="slider-input" 
+          min="10" 
+          max="100" 
+          value={motionStrength}
+          onChange={e => setMotionStrength(Number(e.target.value))}
+        />
+      </div>
+
+      <div className="toggle-grid">
+        <div 
+          className={`toggle-chip ${loopTransition ? 'active' : ''}`}
+          onClick={() => setLoopTransition(!loopTransition)}
+        >
+          <span>Transition Loop</span>
+          <div className="toggle-indicator"></div>
+        </div>
+      </div>
+
+      <button 
+        type="submit" 
+        className="btn btn-primary" 
+        disabled={isGenerating}
+      >
+        {isGenerating ? (
+          <>
+            <Loader2 className="animate-spin" size={18} />
+            <span>Calculating...</span>
+          </>
+        ) : (
+          <>
+            <Sparkles size={18} />
+            <span>Generate Animation</span>
+          </>
+        )}
+      </button>
+    </form>
+  );
+}
+
+
+// ==========================================
+// 4. OMNI / REFERENCE GENERATION TAB
+// ==========================================
+
+function OmniGenView({ 
+  isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
+  apiMode, runLiveGeneration, setLogs, setIsGenerating
+}) {
+  return (
+    <div className="workspace-grid">
+      <div className="control-panel glass-panel">
+        <div className="panel-header">
+          <h2 className="panel-title">Omni / Reference</h2>
+          <p className="panel-subtitle">Lock in consistent styles and clothing styles across generations.</p>
+        </div>
+        <OmniGenControls 
+          isGenerating={isGenerating} 
+          triggerLogSequence={triggerLogSequence} 
+          setCurrentOutput={setCurrentOutput}
+          saveToGallery={saveToGallery}
+          apiMode={apiMode}
+          runLiveGeneration={runLiveGeneration}
+          setLogs={setLogs}
+          setIsGenerating={setIsGenerating}
+        />
+      </div>
+
+      <div className="preview-panel">
+        <div className="preview-window glass-panel">
+          {isGenerating ? (
+            <div className="preview-placeholder">
+              <Loader2 className="animate-spin" size={48} style={{ color: 'var(--color-primary)' }} />
+              <p style={{ fontFamily: 'var(--font-display)', fontWeight: 600 }}>Locking styles & matching features...</p>
+            </div>
+          ) : currentOutput ? (
+            <div className="split-slider-container">
+              <img 
+                src={currentOutput.src} 
+                alt="Consistent generated output" 
+                className="preview-media" 
+              />
+              <div style={{ position: 'absolute', bottom: '16px', right: '16px', display: 'flex', gap: '8px', zIndex: 10 }}>
+                <button className="btn btn-secondary btn-icon" onClick={() => {
+                  saveToGallery('Image', currentOutput.prompt, currentOutput.src);
+                  alert('Saved to Project Gallery!');
+                }}>
+                  <Download size={18} />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="preview-placeholder">
+              <Sparkle size={48} />
+              <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: 700 }}>Consistent Render Sandbox</h3>
+              <p>Upload reference items, lock dimensions, and generate matching concepts.</p>
+              <button className="btn btn-primary" onClick={openMobileControls} id="mobile-options-btn" style={{ display: 'none', marginTop: '10px' }}>
+                Open Parameters
+              </button>
+            </div>
+          )}
+        </div>
+
+        <ConsoleLogs logs={logs} />
+      </div>
+    </div>
+  );
+}
+
+function OmniGenControls({ 
+  isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
+  apiMode, runLiveGeneration, setLogs, setIsGenerating
+}) {
+  const [slots, setSlots] = useState([null, null, null, null, null]);
+  const [locks, setLocks] = useState({
+    face: true,
+    style: true,
+    clothing: false,
+    pose: false,
+    background: false
+  });
+  const [prompt, setPrompt] = useState('Cyberpunk character walking in a rain-soaked neon alley, wide shot cinematic lighting');
+
+  const handleSlotChange = (index, fileData) => {
+    const updated = [...slots];
+    updated[index] = fileData;
+    setSlots(updated);
+  };
+
+  const toggleLock = (key) => {
+    setLocks(prev => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const handleGenerate = (e) => {
+    e.preventDefault();
+    const activeSlotsCount = slots.filter(Boolean).length;
+    if (activeSlotsCount === 0) {
+      alert("Please upload at least 1 reference image.");
+      return;
+    }
+
+    if (closeMobileControls) closeMobileControls();
+
+    if (apiMode !== 'demo') {
+      setIsGenerating(true);
+      setLogs([]);
+
+      const log = (msg) => {
+        const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        setLogs(prev => [...prev, { time, message: msg }]);
+      };
+
+      // In Replicate, Flux Schnell is used for image reference consistency, we can pass reference inputs or run Flux
+      runLiveGeneration(
+        'text-to-image',
+        { prompt, aspectRatio: '1:1' },
+        (msg) => log(msg),
+        (imgUrl) => {
+          setIsGenerating(false);
+          setCurrentOutput({
+            src: imgUrl,
+            prompt: prompt
+          });
+          saveToGallery('Image', prompt, imgUrl);
+        },
+        (err) => {
+          setIsGenerating(false);
+          log(`Error: ${err.message}`);
+          alert(`Live consistency generation failed: ${err.message}. Falling back to simulation.`);
+          runFallbackSimulation();
+        }
+      );
+    } else {
+      runFallbackSimulation();
+    }
+  };
+
+  const runFallbackSimulation = () => {
+    const activeLocks = Object.keys(locks).filter(k => locks[k]);
+    const steps = [
+      "Analyzing " + slots.filter(Boolean).length + " provided reference image structures...",
+      "Mapping style vectors and embeddings...",
+      "Locking features: [" + activeLocks.join(", ") + "]...",
+      "Initializing Omni-Consistency models...",
+      "Matching structural constraints on prompt...",
+      "Synthesizing latent nodes...",
+      "Denoising generated canvas...",
+      "Finalizing style match details..."
+    ];
+
+    triggerLogSequence(steps, () => {
+      setCurrentOutput({
+        src: characterBase,
+        prompt: prompt
+      });
+    });
+  };
+
+  return (
+    <form className="control-panel" onSubmit={handleGenerate}>
+      <div className="form-group">
+        <label className="form-label">Reference Images (1 to 5)</label>
+        <div className="multi-slot-uploader">
+          {slots.map((slot, index) => (
+            <div key={index} className="upload-slot">
+              {slot ? (
+                <>
+                  <img src={slot.preview} alt="slot" className="upload-slot-img" />
+                  <button type="button" className="upload-slot-remove" onClick={() => handleSlotChange(index, null)}>
+                    <X size={10} />
+                  </button>
+                </>
+              ) : (
+                <label style={{ display: 'flex', width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+                  <Plus size={16} style={{ color: 'var(--color-text-muted)' }} />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    onChange={e => {
+                      if (e.target.files && e.target.files[0]) {
+                        const reader = new FileReader();
+                        reader.onload = () => handleSlotChange(index, { preview: reader.result });
+                        reader.readAsDataURL(e.target.files[0]);
+                      }
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="form-group">
+        <label className="form-label">Consistency Locks</label>
+        <div className="toggle-grid">
+          <div className={`toggle-chip ${locks.style ? 'active' : ''}`} onClick={() => toggleLock('style')}>
+            <span>Visual Style</span>
+            <div className="toggle-indicator"></div>
+          </div>
+          <div className={`toggle-chip ${locks.face ? 'active' : ''}`} onClick={() => toggleLock('face')}>
+            <span>Face ID</span>
+            <div className="toggle-indicator"></div>
+          </div>
+          <div className={`toggle-chip ${locks.clothing ? 'active' : ''}`} onClick={() => toggleLock('clothing')}>
+            <span>Clothing</span>
+            <div className="toggle-indicator"></div>
+          </div>
+          <div className={`toggle-chip ${locks.pose ? 'active' : ''}`} onClick={() => toggleLock('pose')}>
+            <span>Body Pose</span>
+            <div className="toggle-indicator"></div>
+          </div>
+          <div className={`toggle-chip ${locks.background ? 'active' : ''}`} onClick={() => toggleLock('background')}>
+            <span>Background</span>
+            <div className="toggle-indicator"></div>
+          </div>
+        </div>
+      </div>
+
+      <div className="form-group">
+        <label className="form-label">Refinement Prompt</label>
+        <textarea
+          className="form-textarea"
+          placeholder="Describe character pose, background details, etc..."
+          value={prompt}
+          onChange={e => setPrompt(e.target.value)}
+        />
+      </div>
+
+      <button 
+        type="submit" 
+        className="btn btn-primary" 
+        disabled={isGenerating}
+      >
+        {isGenerating ? (
+          <>
+            <Loader2 className="animate-spin" size={18} />
+            <span>Matching...</span>
+          </>
+        ) : (
+          <>
+            <Sparkles size={18} />
+            <span>Generate Consistent Image</span>
+          </>
+        )}
+      </button>
+    </form>
+  );
+}
+
+
+// ==========================================
+// 5. AI IMAGE GENERATOR & EDITOR
+// ==========================================
+
+function ImageEditorView({ 
+  isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
+  apiMode, runLiveGeneration, setLogs, setIsGenerating
+}) {
+  const [subMode, setSubMode] = useState('text-to-image');
+  
+  return (
+    <div className="workspace-grid">
+      <div className="control-panel glass-panel">
+        <div className="panel-header">
+          <h2 className="panel-title">Image Engine</h2>
+          <p className="panel-subtitle">Create and edit assets with precision AI tools.</p>
+        </div>
+
+        {/* Local Editor Sub-navigation Tabs */}
+        <div className="aspect-ratio-selector" style={{ gridTemplateColumns: 'repeat(5, 1fr)', marginBottom: '8px' }}>
+          <button 
+            type="button" 
+            className={`ratio-option ${subMode === 'text-to-image' ? 'active' : ''}`} 
+            onClick={() => { setSubMode('text-to-image'); setCurrentOutput(null); }}
+            style={{ padding: '8px 4px', fontSize: '0.65rem' }}
+          >
+            Create
+          </button>
+          <button 
+            type="button" 
+            className={`ratio-option ${subMode === 'bg-remover' ? 'active' : ''}`} 
+            onClick={() => { setSubMode('bg-remover'); setCurrentOutput(null); }}
+            style={{ padding: '8px 4px', fontSize: '0.65rem' }}
+          >
+            No-BG
+          </button>
+          <button 
+            type="button" 
+            className={`ratio-option ${subMode === 'object-brush' ? 'active' : ''}`} 
+            onClick={() => { setSubMode('object-brush'); setCurrentOutput(null); }}
+            style={{ padding: '8px 4px', fontSize: '0.65rem' }}
+          >
+            Paint
+          </button>
+          <button 
+            type="button" 
+            className={`ratio-option ${subMode === 'upscaler' ? 'active' : ''}`} 
+            onClick={() => { setSubMode('upscaler'); setCurrentOutput(null); }}
+            style={{ padding: '8px 4px', fontSize: '0.65rem' }}
+          >
+            HD
+          </button>
+          <button 
+            type="button" 
+            className={`ratio-option ${subMode === 'restoration' ? 'active' : ''}`} 
+            onClick={() => { setSubMode('restoration'); setCurrentOutput(null); }}
+            style={{ padding: '8px 4px', fontSize: '0.65rem' }}
+          >
+            Restore
+          </button>
+        </div>
+
+        <ImageEditorControls 
+          subMode={subMode}
+          isGenerating={isGenerating} 
+          triggerLogSequence={triggerLogSequence} 
+          setCurrentOutput={setCurrentOutput}
+          saveToGallery={saveToGallery}
+          apiMode={apiMode}
+          runLiveGeneration={runLiveGeneration}
+          setLogs={setLogs}
+          setIsGenerating={setIsGenerating}
+        />
+      </div>
+
+      <div className="preview-panel">
+        <div className="preview-window glass-panel" style={{ background: subMode === 'bg-remover' && currentOutput ? 'repeating-conic-gradient(#111 0% 25%, #222 0% 50%) 50% / 20px 20px' : '#0b0c13' }}>
+          {isGenerating ? (
+            <div className="preview-placeholder">
+              <Loader2 className="animate-spin" size={48} style={{ color: 'var(--color-primary)' }} />
+              <p style={{ fontFamily: 'var(--font-display)', fontWeight: 600 }}>
+                {subMode === 'bg-remover' ? "Segmenting subject boundaries..." :
+                 subMode === 'object-brush' ? "Inpainting selected region..." :
+                 subMode === 'upscaler' ? "Generating high fidelity pixels..." :
+                 subMode === 'restoration' ? "Repairing vintage cracks..." : "Synthesizing latents..."}
+              </p>
+            </div>
+          ) : currentOutput ? (
+            subMode === 'upscaler' ? (
+              <SliderSplit beforeImage={characterBase} afterImage={currentOutput.src} />
+            ) : subMode === 'restoration' ? (
+              <SliderSplit beforeImage={photoScratched} afterImage={currentOutput.src} />
+            ) : (
+              <div className="split-slider-container">
+                <img 
+                  src={currentOutput.src} 
+                  alt="Editor Output" 
+                  className="preview-media" 
+                />
+                <div style={{ position: 'absolute', bottom: '16px', right: '16px', display: 'flex', gap: '8px', zIndex: 10 }}>
+                  <button className="btn btn-secondary btn-icon" onClick={() => {
+                    saveToGallery(subMode === 'bg-remover' ? 'No-BG' : subMode === 'restoration' ? 'Restoration' : 'Image', currentOutput.prompt, currentOutput.src);
+                    alert('Saved to Project Gallery!');
+                  }}>
+                    <Download size={18} />
+                  </button>
+                </div>
+              </div>
+            )
+          ) : (
+            <div className="preview-placeholder" style={{ position: 'relative', width: '100%', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center' }}>
+              {subMode === 'bg-remover' && <div className="scanning-laser"></div>}
+              <Sparkles size={48} />
+              <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: 700 }}>
+                {subMode === 'text-to-image' && "Text-to-Image Sandbox"}
+                {subMode === 'bg-remover' && "Background Remover Sandbox"}
+                {subMode === 'object-brush' && "Inpaint & Edit Paint Sandbox"}
+                {subMode === 'upscaler' && "HD Magnification Sandbox"}
+                {subMode === 'restoration' && "Vintage Restoration Sandbox"}
+              </h3>
+              <p>Configure parameters on the left, then click process.</p>
+              <button className="btn btn-primary" onClick={openMobileControls} id="mobile-options-btn" style={{ display: 'none', marginTop: '10px' }}>
+                Open Parameters
+              </button>
+            </div>
+          )}
+        </div>
+
+        <ConsoleLogs logs={logs} />
+      </div>
+    </div>
+  );
+}
+
+function ImageEditorControls({ 
+  subMode, isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
+  apiMode, runLiveGeneration, setLogs, setIsGenerating
+}) {
+  const [prompt, setPrompt] = useState('Stunning cybernetic anime portrait, neon goggles, intricate facial detail, futuristic design, artstation trending');
+  const [style, setStyle] = useState('Photorealistic');
+  const [aspectRatio, setAspectRatio] = useState('1:1');
+  const [uploadImage, setUploadImage] = useState(null);
+  const [isDrawing, setIsDrawing] = useState(false);
+  const [brushSize, setBrushSize] = useState(25);
+  const canvasRef = useRef(null);
+  const canvasContextRef = useRef(null);
+
+  useEffect(() => {
+    if (subMode === 'object-brush' && uploadImage && canvasRef.current) {
+      const canvas = canvasRef.current;
+      const img = canvas.previousSibling;
+      canvas.width = img.clientWidth || 300;
+      canvas.height = img.clientHeight || 300;
+      const context = canvas.getContext('2d');
+      context.lineCap = 'round';
+      context.strokeStyle = 'rgba(239, 68, 68, 0.8)';
+      context.lineWidth = brushSize;
+      canvasContextRef.current = context;
+    }
+  }, [subMode, uploadImage, brushSize]);
+
+  const startDrawing = (e) => {
+    if (!canvasContextRef.current) return;
+    const canvas = canvasRef.current;
+    const rect = canvas.getBoundingClientRect();
+    const clientX = e.clientX || e.touches[0].clientX;
+    const clientY = e.clientY || e.touches[0].clientY;
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+    
+    canvasContextRef.current.beginPath();
+    canvasContextRef.current.moveTo(x, y);
+    setIsDrawing(true);
+  };
+
+  const draw = (e) => {
+    if (!isDrawing || !canvasContextRef.current) return;
+    const canvas = canvasRef.current;
+    const rect = canvas.getBoundingClientRect();
+    const clientX = e.clientX || (e.touches && e.touches[0]?.clientX);
+    const clientY = e.clientY || (e.touches && e.touches[0]?.clientY);
+    if (!clientX || !clientY) return;
+
+    const x = clientX - rect.left;
+    const y = clientY - rect.top;
+
+    canvasContextRef.current.lineTo(x, y);
+    canvasContextRef.current.stroke();
+  };
+
+  const stopDrawing = () => {
+    if (canvasContextRef.current) {
+      canvasContextRef.current.closePath();
+    }
+    setIsDrawing(false);
+  };
+
+  const clearMask = () => {
+    if (canvasRef.current && canvasContextRef.current) {
+      const canvas = canvasRef.current;
+      canvasContextRef.current.clearRect(0, 0, canvas.width, canvas.height);
+    }
+  };
+
+  const handleProcess = (e) => {
+    e.preventDefault();
+    if (closeMobileControls) closeMobileControls();
+
+    if (apiMode !== 'demo') {
+      setIsGenerating(true);
+      setLogs([]);
+
+      const log = (msg) => {
+        const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        setLogs(prev => [...prev, { time, message: msg }]);
+      };
+
+      let type = 'text-to-image';
+      let inputData = {};
+
+      if (subMode === 'text-to-image') {
+        type = 'text-to-image';
+        inputData = { prompt, aspectRatio };
+      } else if (subMode === 'bg-remover') {
+        if (!uploadImage) return alert("Please upload an image first.");
+        type = 'bg-remover';
+        inputData = { image: uploadImage.preview };
+      } else if (subMode === 'upscaler') {
+        type = 'upscale';
+        inputData = { image: uploadImage?.preview || characterBase, scale: 4 };
+      } else if (subMode === 'restoration') {
+        type = 'restore';
+        inputData = { image: uploadImage?.preview || photoScratched };
+      } else if (subMode === 'object-brush') {
+        if (!uploadImage) return alert("Please upload an image first.");
+        // Replicate inpainting can be complex, we do standard image generation on Replicate or edit
+        type = 'text-to-image';
+        inputData = { prompt: `${prompt} editing source image`, aspectRatio: '1:1' };
+      }
+
+      runLiveGeneration(
+        type,
+        inputData,
+        (msg) => log(msg),
+        (outputUrl) => {
+          setIsGenerating(false);
+          setCurrentOutput({
+            src: outputUrl,
+            prompt: subMode === 'text-to-image' ? prompt : `Processed: ${subMode}`
+          });
+          saveToGallery(
+            subMode === 'bg-remover' ? 'No-BG' : subMode === 'restoration' ? 'Restoration' : 'Image',
+            subMode === 'text-to-image' ? prompt : `Processed: ${subMode}`,
+            outputUrl
+          );
+        },
+        (err) => {
+          setIsGenerating(false);
+          log(`Error: ${err.message}`);
+          alert(`Live image process failed: ${err.message}. Falling back to simulation.`);
+          runFallbackSimulation();
+        }
+      );
+
+    } else {
+      runFallbackSimulation();
+    }
+  };
+
+  const runFallbackSimulation = () => {
+    let steps = [];
+    let completeCallback = () => {};
+
+    if (subMode === 'text-to-image') {
+      steps = [
+        "Analyzing text creative parameters...",
+        "Initializing latent image models...",
+        "Evaluating aesthetic scores...",
+        "Denoising pixel structures (Step 10/20)...",
+        "Denoising pixel structures (Step 20/20)...",
+        "Upscaling texture maps to maximum detail..."
+      ];
+      completeCallback = () => {
+        setCurrentOutput({ src: characterBase, prompt: prompt });
+      };
+    } else if (subMode === 'bg-remover') {
+      steps = [
+        "Analyzing image foreground assets...",
+        "Detecting subject contours and boundaries...",
+        "Synthesizing alpha transparency map...",
+        "Exporting image without background layers..."
+      ];
+      completeCallback = () => {
+        setCurrentOutput({ src: uploadImage?.preview || characterBase, prompt: "Background removed" });
+      };
+    } else if (subMode === 'object-brush') {
+      steps = [
+        "Extracting inpaint coordinate mask...",
+        "Analyzing prompt requirements: \"" + prompt + "\"...",
+        "Splicing background details inside masked area...",
+        "Performing texture diffusion...",
+        "Compiling edited composite image..."
+      ];
+      completeCallback = () => {
+        setCurrentOutput({ src: characterBase, prompt: `Painted edit: ${prompt}` });
+      };
+    } else if (subMode === 'upscaler') {
+      steps = [
+        "Scanning image pixel matrices...",
+        "Initializing Super-Resolution neural network...",
+        "Generating detail maps (4x magnification)...",
+        "Applying detail textures...",
+        "Loading comparison slider..."
+      ];
+      completeCallback = () => {
+        setCurrentOutput({ src: characterUpscaled, prompt: "Upscaled Image Comparison" });
+      };
+    } else if (subMode === 'restoration') {
+      steps = [
+        "Detecting vintage photo degradation layers...",
+        "Mapping scratch locations...",
+        "Applying deep scratch inpainting...",
+        "Performing structural colorization...",
+        "Loading comparison slider..."
+      ];
+      completeCallback = () => {
+        setCurrentOutput({ src: photoRestored, prompt: "Old Photo Restored" });
+      };
+    }
+
+    triggerLogSequence(steps, completeCallback);
+  };
+
+  return (
+    <form className="control-panel" onSubmit={handleProcess}>
+      {subMode === 'text-to-image' && (
+        <>
+          <div className="form-group">
+            <label className="form-label">Creative Prompt</label>
+            <textarea
+              className="form-textarea"
+              placeholder="Describe what you want to create in vivid detail..."
+              value={prompt}
+              onChange={e => setPrompt(e.target.value)}
+            />
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Image Aspect Ratio</label>
+            <div className="aspect-ratio-selector">
+              {['1:1', '16:9', '9:16', '4:5'].map(ratio => (
+                <div
+                  key={ratio}
+                  className={`ratio-option ${aspectRatio === ratio ? 'active' : ''}`}
+                  onClick={() => setAspectRatio(ratio)}
+                >
+                  <div className="ratio-box" style={{ 
+                    aspectRatio: ratio.replace(':', '/')
+                  }}></div>
+                  <span style={{ fontSize: '0.65rem' }}>{ratio}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Aesthetic Style</label>
+            <select className="form-select" value={style} onChange={e => setStyle(e.target.value)}>
+              <option>Photorealistic</option>
+              <option>Cyberpunk Art</option>
+              <option>Watercolor Painting</option>
+              <option>Vector Illustration</option>
+              <option>Old Film Photography</option>
+            </select>
+          </div>
+        </>
+      )}
+
+      {subMode === 'bg-remover' && (
+        <div className="form-group">
+          <label className="form-label">Subject Source Image</label>
+          <FileUploader accept="image/*" file={uploadImage} setFile={setUploadImage} />
+        </div>
+      )}
+
+      {subMode === 'object-brush' && (
+        <>
+          <div className="form-group">
+            <label className="form-label">Source Asset to Edit</label>
+            {uploadImage ? (
+              <div className="canvas-container">
+                <img src={uploadImage.preview} alt="To edit" className="canvas-image" />
+                <canvas
+                  ref={canvasRef}
+                  className="mask-canvas"
+                  onMouseDown={startDrawing}
+                  onMouseMove={draw}
+                  onMouseUp={stopDrawing}
+                  onMouseLeave={stopDrawing}
+                  onTouchStart={startDrawing}
+                  onTouchMove={draw}
+                  onTouchEnd={stopDrawing}
+                />
+              </div>
+            ) : (
+              <FileUploader accept="image/*" file={uploadImage} setFile={setUploadImage} />
+            )}
+          </div>
+
+          {uploadImage && (
+            <>
+              <div className="brush-controls">
+                <span className="form-label" style={{ fontSize: '0.78rem' }}>Brush: {brushSize}px</span>
+                <input 
+                  type="range" 
+                  className="slider-input" 
+                  min="5" 
+                  max="60" 
+                  value={brushSize}
+                  onChange={e => setBrushSize(Number(e.target.value))}
+                  style={{ flex: 1 }}
+                />
+                <button type="button" className="btn btn-secondary" style={{ padding: '6px 12px', fontSize: '0.75rem' }} onClick={clearMask}>
+                  Clear
+                </button>
+              </div>
+
+              <div className="form-group" style={{ marginTop: '8px' }}>
+                <label className="form-label">Inpaint Command</label>
+                <textarea
+                  className="form-textarea"
+                  placeholder="E.g., 'Add glowing cyber glasses'..."
+                  value={prompt}
+                  onChange={e => setPrompt(e.target.value)}
+                  style={{ minHeight: '60px' }}
+                />
+              </div>
+            </>
+          )}
+        </>
+      )}
+
+      {subMode === 'upscaler' && (
+        <div className="form-group">
+          <label className="form-label">Target Asset for Upscaling</label>
+          {uploadImage ? (
+            <div className="uploaded-preview-container">
+              <img src={uploadImage.preview} alt="To upscale" className="uploaded-preview" />
+              <button type="button" className="remove-upload" onClick={() => setUploadImage(null)}>
+                <X size={16} />
+              </button>
+            </div>
+          ) : (
+            <label type="button" onClick={() => setUploadImage({ preview: characterBase })} className="btn btn-secondary" style={{ width: '100%', borderStyle: 'dashed', height: '140px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+              <Plus size={24} />
+              <span>Use Cyberpunk Character Base Demo</span>
+            </label>
+          )}
+        </div>
+      )}
+
+      {subMode === 'restoration' && (
+        <div className="form-group">
+          <label className="form-label">Vintage Sepia/Scratched Photo</label>
+          {uploadImage ? (
+            <div className="uploaded-preview-container">
+              <img src={uploadImage.preview} alt="To restore" className="uploaded-preview" />
+              <button type="button" className="remove-upload" onClick={() => setUploadImage(null)}>
+                <X size={16} />
+              </button>
+            </div>
+          ) : (
+            <label type="button" onClick={() => setUploadImage({ preview: photoScratched })} className="btn btn-secondary" style={{ width: '100%', borderStyle: 'dashed', height: '140px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+              <Plus size={24} />
+              <span>Use Old Scratched Sepia Photo Demo</span>
+            </label>
+          )}
+        </div>
+      )}
+
+      <button 
+        type="submit" 
+        className="btn btn-primary" 
+        style={{ marginTop: '12px' }}
+        disabled={isGenerating}
+      >
+        {isGenerating ? (
+          <>
+            <Loader2 className="animate-spin" size={18} />
+            <span>Processing...</span>
+          </>
+        ) : (
+          <>
+            <Sparkles size={18} />
+            <span>
+              {subMode === 'text-to-image' && "Generate Image"}
+              {subMode === 'bg-remover' && "Remove Background"}
+              {subMode === 'object-brush' && "Apply Painted Inpaint"}
+              {subMode === 'upscaler' && "Upscale Image"}
+              {subMode === 'restoration' && "Restore Old Photo"}
+            </span>
+          </>
+        )}
+      </button>
+    </form>
+  );
+}
+
+
+// ==========================================
+// 6. LIP SYNC AI VIEW
+// ==========================================
+
+function LipSyncView({ 
+  isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
+  apiMode, runLiveGeneration, setLogs, setIsGenerating
+}) {
+  const [isPlaying, setIsPlaying] = useState(false);
+  const audioVisualizerIntervalRef = useRef(null);
+  const [visualizerBars, setVisualizerBars] = useState(new Array(15).fill(2));
+
+  // Audio Visualizer animation
+  useEffect(() => {
+    if (isPlaying) {
+      audioVisualizerIntervalRef.current = setInterval(() => {
+        setVisualizerBars(new Array(15).fill(0).map(() => Math.floor(Math.random() * 24) + 4));
+      }, 100);
+    } else {
+      clearInterval(audioVisualizerIntervalRef.current);
+      setVisualizerBars(new Array(15).fill(2));
+    }
+    return () => clearInterval(audioVisualizerIntervalRef.current);
+  }, [isPlaying]);
+
+  return (
+    <div className="workspace-grid">
+      <div className="control-panel glass-panel">
+        <div className="panel-header">
+          <h2 className="panel-title">Lip Sync AI</h2>
+          <p className="panel-subtitle">Align speaking lip shapes to uploaded audios or pasted scripts.</p>
+        </div>
+        <LipSyncControls 
+          isGenerating={isGenerating} 
+          triggerLogSequence={triggerLogSequence} 
+          setCurrentOutput={setCurrentOutput}
+          saveToGallery={saveToGallery}
+          apiMode={apiMode}
+          runLiveGeneration={runLiveGeneration}
+          setLogs={setLogs}
+          setIsGenerating={setIsGenerating}
+        />
+      </div>
+
+      <div className="preview-panel">
+        <div className="preview-window glass-panel">
+          {isGenerating ? (
+            <div className="preview-placeholder">
+              <div className="lip-sync-pulse">
+                <Mic size={36} style={{ color: 'var(--color-accent)' }} />
+              </div>
+              <p style={{ fontFamily: 'var(--font-display)', fontWeight: 600, marginTop: '20px' }}>
+                Aligning audio waveforms to lip shapes...
+              </p>
+            </div>
+          ) : currentOutput ? (
+            <div className="split-slider-container" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+              <div style={{ position: 'relative', width: '280px', height: '280px', borderRadius: '50%', overflow: 'hidden', border: '3px solid var(--color-accent)' }}>
+                <img 
+                  src={currentOutput.src} 
+                  alt="Speaking Avatar" 
+                  className={`preview-media ${isPlaying ? 'motion-zoom-pan' : ''}`} 
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+                
+                {isPlaying && (
+                  <div style={{ position: 'absolute', bottom: '20px', left: '50%', transform: 'translateX(-50%)', background: 'rgba(0,0,0,0.6)', padding: '6px 12px', borderRadius: '20px', display: 'flex', gap: '3px', alignItems: 'flex-end', height: '36px' }}>
+                    {visualizerBars.map((bar, index) => (
+                      <div 
+                        key={index} 
+                        style={{ 
+                          width: '3px', 
+                          height: `${bar}px`, 
+                          background: 'var(--color-accent)', 
+                          borderRadius: '2px', 
+                          transition: 'height 0.1s ease' 
+                        }}
+                      ></div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', gap: '12px', marginTop: '20px', zIndex: 10 }}>
+                <button 
+                  className={`btn ${isPlaying ? 'btn-secondary' : 'btn-primary'}`} 
+                  onClick={() => setIsPlaying(!isPlaying)}
+                  style={{ width: '140px' }}
+                >
+                  {isPlaying ? (
+                    <>
+                      <Pause size={18} />
+                      <span>Pause Speech</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play size={18} />
+                      <span>Play Speech</span>
+                    </>
+                  )}
+                </button>
+                <button className="btn btn-secondary btn-icon" onClick={() => {
+                  saveToGallery('Lip-Sync', currentOutput.prompt, currentOutput.src);
+                  alert('Saved to Project Gallery!');
+                }}>
+                  <Download size={18} />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="preview-placeholder">
+              <Mic size={48} />
+              <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: 700 }}>Lip Sync Sandbox</h3>
+              <p>Upload a speaker or select an avatar, load audio input, and click Synchronize.</p>
+              <button className="btn btn-primary" onClick={openMobileControls} id="mobile-options-btn" style={{ display: 'none', marginTop: '10px' }}>
+                Open Parameters
+              </button>
+            </div>
+          )}
+        </div>
+
+        <ConsoleLogs logs={logs} />
+      </div>
+    </div>
+  );
+}
+
+function LipSyncControls({ 
+  isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
+  apiMode, runLiveGeneration, setLogs, setIsGenerating
+}) {
+  const [avatar, setAvatar] = useState(null);
+  const [inputType, setInputType] = useState('script');
+  const [script, setScript] = useState('Welcome to 7rakni, the all-in-one AI multimedia generation tool. Generate high-quality video and audio content effortlessly.');
+  const [voice, setVoice] = useState('Sophia (Professional)');
+  const [audioFile, setAudioFile] = useState(null);
+
+  const speakDemo = () => {
+    if (!script.trim()) return alert("Please type a script to listen.");
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(script);
+      const voices = window.speechSynthesis.getVoices();
+      const targetVoice = voices.find(v => v.name.toLowerCase().includes('english') || v.name.toLowerCase().includes('google'));
+      if (targetVoice) utterance.voice = targetVoice;
+      window.speechSynthesis.speak(utterance);
+    } else {
+      alert("Speech Synthesis is not supported in this browser environment.");
+    }
+  };
+
+  const handleSync = (e) => {
+    e.preventDefault();
+    if (closeMobileControls) closeMobileControls();
+
+    if (apiMode !== 'demo') {
+      if (!audioFile && inputType === 'audio') return alert("Please upload an audio file first.");
+      
+      setIsGenerating(true);
+      setLogs([]);
+
+      const log = (msg) => {
+        const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        setLogs(prev => [...prev, { time, message: msg }]);
+      };
+
+      // Since Wav2Lip needs video + audio url, we pass base64 speaker avatar and base64 audio file
+      runLiveGeneration(
+        'lipsync',
+        { 
+          image: avatar?.preview || avatarLipsync, 
+          audio: audioFile?.preview || 'data:audio/mp3;base64,...' 
+        },
+        (msg) => log(msg),
+        (videoUrl) => {
+          setIsGenerating(false);
+          setCurrentOutput({
+            src: videoUrl,
+            prompt: `Lip synced speaker using: ${voice}`
+          });
+          saveToGallery('Lip-Sync', `Lip synced speaker using: ${voice}`, videoUrl);
+        },
+        (err) => {
+          setIsGenerating(false);
+          log(`Error: ${err.message}`);
+          alert(`Live lip sync failed: ${err.message}. Falling back to simulation.`);
+          runFallbackSimulation();
+        }
+      );
+    } else {
+      runFallbackSimulation();
+    }
+  };
+
+  const runFallbackSimulation = () => {
+    const steps = [
+      "Analyzing reference speaker face topology...",
+      "Mapping mouth anchor landmarks...",
+      "Loading speech file inputs...",
+      "Calculating sound phonemes and waveform envelopes...",
+      "Matching mouth shapes to speaking velocity...",
+      "Rendering speaking sequence frames...",
+      "Encoding lip sync output successfully!"
+    ];
+
+    triggerLogSequence(steps, () => {
+      setCurrentOutput({
+        src: avatar?.preview || avatarLipsync,
+        prompt: `Lip synced speaking avatar (${voice})`
+      });
+    });
+  };
+
+  return (
+    <form className="control-panel" onSubmit={handleSync}>
+      <div className="form-group">
+        <label className="form-label">Speaker / Talking Avatar</label>
+        {avatar ? (
+          <div className="uploaded-preview-container">
+            <img src={avatar.preview} alt="Avatar" className="uploaded-preview" />
+            <button type="button" className="remove-upload" onClick={() => setAvatar(null)}>
+              <X size={16} />
+            </button>
+          </div>
+        ) : (
+          <label type="button" onClick={() => setAvatar({ preview: avatarLipsync })} className="btn btn-secondary" style={{ width: '100%', borderStyle: 'dashed', height: '140px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+            <Plus size={24} />
+            <span>Use Default AI Speaker Demo</span>
+          </label>
+        )}
+      </div>
+
+      <div className="form-group">
+        <label className="form-label">Audio Source Type</label>
+        <div className="aspect-ratio-selector" style={{ gridTemplateColumns: '1fr 1fr' }}>
+          <button 
+            type="button" 
+            className={`ratio-option ${inputType === 'script' ? 'active' : ''}`}
+            onClick={() => setInputType('script')}
+          >
+            Pasted Script (TTS)
+          </button>
+          <button 
+            type="button" 
+            className={`ratio-option ${inputType === 'audio' ? 'active' : ''}`}
+            onClick={() => setInputType('audio')}
+          >
+            Audio Upload
+          </button>
+        </div>
+      </div>
+
+      {inputType === 'script' ? (
+        <>
+          <div className="form-group">
+            <label className="form-label">Speech Script</label>
+            <textarea
+              className="form-textarea"
+              placeholder="Paste dialogue script to read..."
+              value={script}
+              onChange={e => setScript(e.target.value)}
+              style={{ minHeight: '80px' }}
+            />
+          </div>
+
+          <div className="form-group">
+            <label className="form-label">Synthetic Actor Voice</label>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <select className="form-select" value={voice} onChange={e => setVoice(e.target.value)} style={{ flex: 1 }}>
+                <option>Sophia (Professional English)</option>
+                <option>James (Narrator Cinema)</option>
+                <option>Aria (Warm conversational)</option>
+                <option>Marcus (Deep Corporate)</option>
+              </select>
+              <button 
+                type="button" 
+                className="btn btn-secondary btn-icon" 
+                onClick={speakDemo}
+                title="Preview Voice TTS"
+              >
+                <Volume2 size={18} />
+              </button>
+            </div>
+          </div>
+        </>
+      ) : (
+        <div className="form-group">
+          <label className="form-label">Dialogue Audio File</label>
+          <FileUploader 
+            accept="audio/*" 
+            file={audioFile} 
+            setFile={setAudioFile} 
+            title="Upload audio file (MP3, WAV)"
+            subtitle="Maximum duration 60 seconds"
+          />
+        </div>
+      )}
+
+      <button 
+        type="submit" 
+        className="btn btn-primary" 
+        disabled={isGenerating}
+      >
+        {isGenerating ? (
+          <>
+            <Loader2 className="animate-spin" size={18} />
+            <span>Aligning...</span>
+          </>
+        ) : (
+          <>
+            <Sparkles size={18} />
+            <span>Sync Lip & Generate</span>
+          </>
+        )}
+      </button>
+    </form>
+  );
+}
+
+
+// ==========================================
+// 7. PROJECT GALLERY VIEW
+// ==========================================
+
+function GalleryView({ gallery, setGallery }) {
+  const [filter, setFilter] = useState('All');
+
+  const deleteItem = (id) => {
+    const updated = gallery.filter(item => item.id !== id);
+    setGallery(updated);
+    localStorage.setItem('7rakni_gallery', JSON.stringify(updated));
+  };
+
+  const filteredGallery = gallery.filter(item => {
+    if (filter === 'All') return true;
+    if (filter === 'Video') return item.type === 'Video';
+    if (filter === 'Image') return item.type === 'Image';
+    if (filter === 'Restoration') return item.type === 'Restoration';
+    return true;
+  });
+
+  return (
+    <div style={{ height: 'calc(100vh - 100px)', overflowY: 'auto' }}>
+      <div className="panel-header" style={{ marginBottom: '24px' }}>
+        <h2 className="panel-title">Project Gallery</h2>
+        <p className="panel-subtitle">Manage and retrieve all past creations.</p>
+      </div>
+
+      <div style={{ display: 'flex', gap: '8px', marginBottom: '20px', flexWrap: 'wrap' }}>
+        {['All', 'Video', 'Image', 'Restoration'].map(cat => (
+          <button
+            key={cat}
+            onClick={() => setFilter(cat)}
+            className={`btn ${filter === cat ? 'btn-primary' : 'btn-secondary'}`}
+            style={{ padding: '8px 16px', fontSize: '0.85rem', borderRadius: '30px' }}
+          >
+            {cat}s
+          </button>
+        ))}
+      </div>
+
+      {filteredGallery.length === 0 ? (
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '260px', color: 'var(--color-text-muted)', border: '1px dashed var(--border-glass)', borderRadius: 'var(--radius-lg)' }}>
+          <FolderOpen size={48} style={{ opacity: 0.2, marginBottom: '16px' }} />
+          <p>No generations found matching "{filter}".</p>
+        </div>
+      ) : (
+        <div className="gallery-grid">
+          {filteredGallery.map(item => (
+            <div key={item.id} className="gallery-card glass-panel">
+              <div className="gallery-media-wrapper">
+                <span className="gallery-type-badge">{item.type}</span>
+                <img src={item.src} alt={item.prompt} className={item.type === 'Video' ? 'motion-zoom-pan' : ''} />
+              </div>
+              <div className="gallery-details">
+                <p className="gallery-prompt">"{item.prompt}"</p>
+                <div className="gallery-meta">
+                  <span>{item.date}</span>
+                  <span>Seed: {item.seed}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '10px' }}>
+                  <a 
+                    href={item.src} 
+                    download={`7rakni-${item.type}-${item.id}.png`}
+                    className="gallery-action-btn"
+                    title="Download Asset"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <Download size={14} />
+                  </a>
+                  <button 
+                    onClick={() => deleteItem(item.id)}
+                    className="gallery-action-btn"
+                    style={{ color: 'var(--color-error)' }}
+                    title="Delete item"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+// ==========================================
+// 8. ADMIN SETTINGS VIEW
+// ==========================================
+
+function SettingsView({ apiToken, setApiToken, isServerKeySet, apiMode }) {
+  const [tempToken, setTempToken] = useState(apiToken);
+
+  const handleSave = (e) => {
+    e.preventDefault();
+    localStorage.setItem('7rakni_api_token', tempToken.trim());
+    setApiToken(tempToken.trim());
+    alert("Replicate API Token saved locally!");
+  };
+
+  const handleClear = () => {
+    localStorage.removeItem('7rakni_api_token');
+    setTempToken('');
+    setApiToken('');
+    alert("Local API Token cleared.");
+  };
+
+  return (
+    <div style={{ height: 'calc(100vh - 100px)', overflowY: 'auto', maxWidth: '600px' }}>
+      <div className="panel-header" style={{ marginBottom: '24px' }}>
+        <h2 className="panel-title">Admin Settings</h2>
+        <p className="panel-subtitle">Configure keys to run live AI generations on Replicate.</p>
+      </div>
+
+      <form className="glass-panel" onSubmit={handleSave} style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: apiMode !== 'demo' ? '#10b981' : '#f59e0b', boxShadow: apiMode !== 'demo' ? '0 0 8px #10b981' : '0 0 8px #f59e0b' }}></div>
+          <span style={{ fontWeight: '600', fontSize: '0.92rem' }}>
+            System Status: {apiMode === 'live-local' ? 'Live AI (Local Key Active)' : apiMode === 'live-server' ? 'Live AI (Server Key Active)' : 'Demo Mode (Simulation Mode)'}
+          </span>
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Replicate API Token</label>
+          <input
+            type="password"
+            className="form-input"
+            placeholder="r8_..."
+            value={tempToken}
+            onChange={e => setTempToken(e.target.value)}
+          />
+          <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', lineHeight: '1.4' }}>
+            This token is saved 100% locally in your browser's local storage. It is only forwarded securely through Vercel Serverless Functions to make calls to Replicate's API. It is never saved on a server database.
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', gap: '12px' }}>
+          <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
+            Save Local Token
+          </button>
+          {apiToken && (
+            <button type="button" className="btn btn-secondary" onClick={handleClear} style={{ color: 'var(--color-error)' }}>
+              Clear Token
+            </button>
+          )}
+        </div>
+      </form>
+
+      <div className="glass-panel" style={{ padding: '24px', marginTop: '24px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: '600', fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <Info size={16} /> How to get an API key:
+        </h3>
+        <ol style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)', paddingLeft: '16px', lineHeight: '1.6' }}>
+          <li>Go to <a href="https://replicate.com" target="_blank" rel="noreferrer" style={{ color: 'var(--color-primary)', textDecoration: 'none' }}>replicate.com</a> and sign in.</li>
+          <li>Navigate to your Account settings / API Tokens section.</li>
+          <li>Copy your API token (usually starts with <code>r8_</code>).</li>
+          <li>Paste it in the box above and click Save.</li>
+        </ol>
+      </div>
+    </div>
+  );
+}
