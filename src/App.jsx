@@ -178,6 +178,22 @@ export default function App() {
   };
 
   // HuggingFace Gradio generation handler
+  // Compress a base64 data URI to max 1024px wide, JPEG quality 0.8, to avoid Vercel's 4.5MB body limit
+  const compressImageDataUri = (dataUri, maxDim = 1024, quality = 0.8) => new Promise((resolve, reject) => {
+    const img = new window.Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = reject;
+    img.src = dataUri;
+  });
+
   const runHuggingFaceGeneration = async (type, input, onProgressLog, onComplete, onError) => {
     const localHfToken = localStorage.getItem('7rakni_hf_token') || '';
     try {
@@ -190,7 +206,10 @@ export default function App() {
         },
         body: JSON.stringify({ type, input })
       });
-      const result = await response.json();
+      const result = await response.json().catch(async () => {
+        const text = await response.text().catch(() => response.statusText);
+        throw new Error(text || `HTTP ${response.status}`);
+      });
       if (!response.ok) {
         throw new Error(result.error || 'HuggingFace generation failed');
       }
@@ -1292,7 +1311,11 @@ function ImageToVideoControls({
       if (provider === 'replicate') {
         runLiveGeneration('image-to-video', { image: sourceImage.preview, motion: motionStrength }, log, onComplete, onError);
       } else {
-        runHuggingFaceGeneration('image-to-video', { image: sourceImage.preview, motion: motionStrength }, log, onComplete, onError);
+        // Compress image before sending to avoid Vercel 4.5MB body limit
+        log('Compressing image for upload...');
+        compressImageDataUri(sourceImage.preview).then(compressed => {
+          runHuggingFaceGeneration('image-to-video', { image: compressed, motion: motionStrength }, log, onComplete, onError);
+        }).catch(onError);
       }
     } else {
       runFallbackSimulation();
