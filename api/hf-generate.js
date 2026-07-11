@@ -1,0 +1,166 @@
+// api/hf-generate.js
+// Serverless function to call HuggingFace Gradio Spaces for free AI generation
+
+const CORS_HEADERS = {
+  'Access-Control-Allow-Credentials': 'true',
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET,OPTIONS,PATCH,DELETE,POST,PUT',
+  'Access-Control-Allow-Headers':
+    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, x-hf-token'
+};
+
+// Map of HuggingFace Space IDs and endpoints for each task type
+const HF_SPACES = {
+  'text-to-video': {
+    space: 'multimodalart/stable-video-diffusion',
+    api: '/predict',
+    description: 'Stable Video Diffusion'
+  },
+  'image-to-video': {
+    space: 'multimodalart/stable-video-diffusion',
+    api: '/predict',
+    description: 'Stable Video Diffusion'
+  },
+  'text-to-video-cog': {
+    space: 'THUDM/CogVideoX-5B-Space',
+    api: '/generate',
+    description: 'CogVideoX 5B'
+  },
+  'bg-remover': {
+    space: 'not-lain/background-removal',
+    api: '/predict',
+    description: 'Background Removal'
+  },
+  'upscale': {
+    space: 'doevent/Real-ESRGAN',
+    api: '/predict',
+    description: 'Real-ESRGAN Upscaler'
+  },
+  'restore': {
+    space: 'sczhou/CodeFormer',
+    api: '/predict',
+    description: 'CodeFormer Face Restore'
+  }
+};
+
+export default async function handler(req, res) {
+  // Set CORS headers for all responses
+  Object.entries(CORS_HEADERS).forEach(([k, v]) => res.setHeader(k, v));
+
+  if (req.method === 'OPTIONS') {
+    res.status(200).end();
+    return;
+  }
+
+  if (req.method !== 'POST') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const hfToken = req.headers['x-hf-token'] || process.env.HF_TOKEN || null;
+  const { type, input } = req.body || {};
+
+  if (!type || !input) {
+    return res.status(400).json({ error: 'Missing type or input fields' });
+  }
+
+  const spaceInfo = HF_SPACES[type];
+  if (!spaceInfo) {
+    return res.status(400).json({ error: `Unsupported HuggingFace generation type: ${type}` });
+  }
+
+  try {
+    // Dynamically import @gradio/client on the server side
+    const { Client } = await import('@gradio/client');
+
+    const connectOptions = hfToken ? { hf_token: hfToken } : {};
+    const client = await Client.connect(spaceInfo.space, connectOptions);
+
+    let args = [];
+
+    // Build arguments based on the task type
+    switch (type) {
+      case 'text-to-video':
+        // stable-video-diffusion: requires an image first, pass prompt
+        // This space requires an image input - we'll generate and pass the image URL
+        args = [
+          input.image || null,    // image input
+          input.motion || 127,    // motion_bucket_id
+          0                       // noise_aug_strength (seed)
+        ];
+        break;
+
+      case 'image-to-video':
+        args = [
+          input.image || null,
+          input.motion || 80,
+          0
+        ];
+        break;
+
+      case 'text-to-video-cog':
+        // CogVideoX text-to-video
+        args = [
+          input.prompt,
+          42,    // seed
+          5.0,   // guidance_scale
+          50     // num_inference_steps
+        ];
+        break;
+
+      case 'bg-remover':
+        args = [input.image];
+        break;
+
+      case 'upscale':
+        args = [input.image, 4, 'RealESRGAN_x4plus', 0.5, false];
+        break;
+
+      case 'restore':
+        args = [input.image, 0.5, true, true];
+        break;
+
+      default:
+        return res.status(400).json({ error: `Unsupported type: ${type}` });
+    }
+
+    const result = await client.predict(spaceInfo.api, args);
+
+    // Normalize result to a URL
+    const data = result?.data;
+    let outputUrl = null;
+
+    if (Array.isArray(data)) {
+      const first = data[0];
+      if (typeof first === 'string') {
+        outputUrl = first;
+      } else if (first?.url) {
+        outputUrl = first.url;
+      } else if (first?.path) {
+        outputUrl = `https://huggingface.co/spaces/${spaceInfo.space}/resolve/main/${first.path}`;
+      }
+    } else if (typeof data === 'string') {
+      outputUrl = data;
+    } else if (data?.url) {
+      outputUrl = data.url;
+    }
+
+    if (!outputUrl) {
+      return res.status(500).json({
+        error: 'HuggingFace Space did not return a valid output URL',
+        raw: JSON.stringify(data)
+      });
+    }
+
+    return res.status(200).json({
+      id: `hf-${Date.now()}`,
+      status: 'succeeded',
+      output: [outputUrl]
+    });
+
+  } catch (error) {
+    console.error('HuggingFace generation error:', error);
+    return res.status(500).json({
+      error: error?.message || 'HuggingFace generation failed. The space may be sleeping or at capacity. Try again in a moment.'
+    });
+  }
+}

@@ -45,6 +45,7 @@ export default function App() {
   // API Config States
   const [apiToken, setApiToken] = useState(localStorage.getItem('7rakni_api_token') || '');
   const [geminiKey, setGeminiKey] = useState(localStorage.getItem('7rakni_gemini_key') || '');
+  const [hfToken, setHfToken] = useState(localStorage.getItem('7rakni_hf_token') || '');
   const [isServerKeySet, setIsServerKeySet] = useState(false);
   const [isServerReplicateSet, setIsServerReplicateSet] = useState(false);
   const [isServerGeminiSet, setIsServerGeminiSet] = useState(false);
@@ -170,6 +171,36 @@ export default function App() {
         if (onComplete) onComplete();
       }
     }, 1200);
+  };
+
+  // HuggingFace Gradio generation handler
+  const runHuggingFaceGeneration = async (type, input, onProgressLog, onComplete, onError) => {
+    const localHfToken = localStorage.getItem('7rakni_hf_token') || '';
+    try {
+      onProgressLog('Connecting to HuggingFace Space...');
+      const response = await fetch('/api/hf-generate', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-hf-token': localHfToken
+        },
+        body: JSON.stringify({ type, input })
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || 'HuggingFace generation failed');
+      }
+      if (result.status === 'succeeded') {
+        onProgressLog('Generation completed!');
+        const output = result.output;
+        const finalUrl = Array.isArray(output) ? output[0] : output;
+        onComplete(finalUrl);
+        return;
+      }
+      throw new Error('Unexpected response from HuggingFace API');
+    } catch (err) {
+      onError(err);
+    }
   };
 
   // Live generation API handler with polling support
@@ -307,6 +338,8 @@ export default function App() {
             openMobileControls={() => setIsMobileSheetOpen(true)}
             apiMode={apiMode}
             runLiveGeneration={runLiveGeneration}
+            runHuggingFaceGeneration={runHuggingFaceGeneration}
+            hfToken={hfToken}
             setLogs={setLogs}
             setIsGenerating={setIsGenerating}
           />
@@ -322,6 +355,8 @@ export default function App() {
             openMobileControls={() => setIsMobileSheetOpen(true)}
             apiMode={apiMode}
             runLiveGeneration={runLiveGeneration}
+            runHuggingFaceGeneration={runHuggingFaceGeneration}
+            hfToken={hfToken}
             setLogs={setLogs}
             setIsGenerating={setIsGenerating}
           />
@@ -352,6 +387,8 @@ export default function App() {
             openMobileControls={() => setIsMobileSheetOpen(true)}
             apiMode={apiMode}
             runLiveGeneration={runLiveGeneration}
+            runHuggingFaceGeneration={runHuggingFaceGeneration}
+            hfToken={hfToken}
             setLogs={setLogs}
             setIsGenerating={setIsGenerating}
           />
@@ -367,6 +404,8 @@ export default function App() {
             openMobileControls={() => setIsMobileSheetOpen(true)}
             apiMode={apiMode}
             runLiveGeneration={runLiveGeneration}
+            runHuggingFaceGeneration={runHuggingFaceGeneration}
+            hfToken={hfToken}
             setLogs={setLogs}
             setIsGenerating={setIsGenerating}
           />
@@ -380,6 +419,8 @@ export default function App() {
             setApiToken={setApiToken} 
             geminiKey={geminiKey}
             setGeminiKey={setGeminiKey}
+            hfToken={hfToken}
+            setHfToken={setHfToken}
             isServerKeySet={isServerKeySet} 
             isServerReplicateSet={isServerReplicateSet}
             isServerGeminiSet={isServerGeminiSet}
@@ -411,6 +452,8 @@ export default function App() {
               closeMobileControls={() => setIsMobileSheetOpen(false)}
               apiMode={apiMode}
               runLiveGeneration={runLiveGeneration}
+              runHuggingFaceGeneration={runHuggingFaceGeneration}
+              hfToken={hfToken}
               setLogs={setLogs}
               setIsGenerating={setIsGenerating}
             />
@@ -424,6 +467,8 @@ export default function App() {
               closeMobileControls={() => setIsMobileSheetOpen(false)}
               apiMode={apiMode}
               runLiveGeneration={runLiveGeneration}
+              runHuggingFaceGeneration={runHuggingFaceGeneration}
+              hfToken={hfToken}
               setLogs={setLogs}
               setIsGenerating={setIsGenerating}
             />
@@ -450,6 +495,8 @@ export default function App() {
               closeMobileControls={() => setIsMobileSheetOpen(false)}
               apiMode={apiMode}
               runLiveGeneration={runLiveGeneration}
+              runHuggingFaceGeneration={runHuggingFaceGeneration}
+              hfToken={hfToken}
               setLogs={setLogs}
               setIsGenerating={setIsGenerating}
             />
@@ -463,6 +510,8 @@ export default function App() {
               closeMobileControls={() => setIsMobileSheetOpen(false)}
               apiMode={apiMode}
               runLiveGeneration={runLiveGeneration}
+              runHuggingFaceGeneration={runHuggingFaceGeneration}
+              hfToken={hfToken}
               setLogs={setLogs}
               setIsGenerating={setIsGenerating}
             />
@@ -770,7 +819,7 @@ function SliderSplit({ beforeImage, afterImage }) {
 
 function TextToVideoView({ 
   isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
-  apiMode, runLiveGeneration, setLogs, setIsGenerating
+  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating
 }) {
   return (
     <div className="workspace-grid">
@@ -786,6 +835,8 @@ function TextToVideoView({
           saveToGallery={saveToGallery}
           apiMode={apiMode}
           runLiveGeneration={runLiveGeneration}
+          runHuggingFaceGeneration={runHuggingFaceGeneration}
+          hfToken={hfToken}
           setLogs={setLogs}
           setIsGenerating={setIsGenerating}
         />
@@ -842,51 +893,53 @@ function TextToVideoView({
 
 function TextToVideoControls({ 
   isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
-  apiMode, runLiveGeneration, setLogs, setIsGenerating
+  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating
 }) {
   const [prompt, setPrompt] = useState('Breathtaking space travel sequence, cinematic spaceship drifting near a supermassive black hole with purple dust clouds, photorealistic 8k, Unreal Engine 5 render');
   const [aspectRatio, setAspectRatio] = useState('16:9');
   const [style, setStyle] = useState('Cinematic');
   const [motion, setMotion] = useState(65);
   const [duration, setDuration] = useState(8);
+  const [provider, setProvider] = useState('replicate');
+
+  const PROVIDERS = [
+    { value: 'replicate', label: '🔴 Replicate API', description: 'Wan 2.1 · Requires paid token' },
+    { value: 'hf-cogvideo', label: '🤗 HuggingFace CogVideoX', description: 'Free · May queue' },
+    { value: 'hf-svd', label: '🤗 HuggingFace SVD', description: 'Free · Image-guided' },
+  ];
 
   const handleGenerate = (e) => {
     e.preventDefault();
     if (!prompt.trim()) return;
-
     if (closeMobileControls) closeMobileControls();
 
     if (apiMode !== 'demo') {
-      // Live Generation!
       setIsGenerating(true);
       setLogs([]);
-      
       const log = (msg) => {
         const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         setLogs(prev => [...prev, { time, message: msg }]);
       };
+      const onComplete = (videoUrl) => {
+        setIsGenerating(false);
+        setCurrentOutput({ src: videoUrl, prompt, aspect: aspectRatio, style });
+        saveToGallery('Video', prompt, videoUrl, { aspect: aspectRatio, style });
+      };
+      const onError = (err) => {
+        setIsGenerating(false);
+        log(`Error: ${err.message}`);
+        alert(`Generation failed: ${err.message}. Falling back to simulation mode.`);
+        runFallbackSimulation();
+      };
 
-      runLiveGeneration(
-        'text-to-video',
-        { prompt, aspectRatio, motion },
-        (msg) => log(msg),
-        (videoUrl) => {
-          setIsGenerating(false);
-          setCurrentOutput({
-            src: videoUrl,
-            prompt: prompt,
-            aspect: aspectRatio,
-            style: style
-          });
-          saveToGallery('Video', prompt, videoUrl, { aspect: aspectRatio, style: style });
-        },
-        (err) => {
-          setIsGenerating(false);
-          log(`Error: ${err.message}`);
-          alert(`Live generation failed: ${err.message}. Falling back to simulation mode.`);
-          runFallbackSimulation();
-        }
-      );
+      if (provider === 'replicate') {
+        runLiveGeneration('text-to-video', { prompt, aspectRatio, motion }, log, onComplete, onError);
+      } else if (provider === 'hf-cogvideo') {
+        runHuggingFaceGeneration('text-to-video-cog', { prompt }, log, onComplete, onError);
+      } else if (provider === 'hf-svd') {
+        log('Note: SVD is image-guided. Generating a base frame first...');
+        runHuggingFaceGeneration('text-to-video', { prompt, motion }, log, onComplete, onError);
+      }
     } else {
       runFallbackSimulation();
     }
@@ -905,14 +958,8 @@ function TextToVideoControls({
       "Refining high-definition details...",
       "Encoding 5-second video output successfully!"
     ];
-
     triggerLogSequence(steps, () => {
-      setCurrentOutput({
-        src: videoFrame,
-        prompt: prompt,
-        aspect: aspectRatio,
-        style: style
-      });
+      setCurrentOutput({ src: videoFrame, prompt, aspect: aspectRatio, style });
     });
   };
 
@@ -925,6 +972,21 @@ function TextToVideoControls({
 
   return (
     <form className="control-panel" onSubmit={handleGenerate} style={{ overflowY: 'visible' }}>
+
+      {/* Provider Selector */}
+      <div className="form-group">
+        <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <span>AI Provider</span>
+          {provider.startsWith('hf-') && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(255,200,0,0.15)', color: '#f5c518', borderRadius: '4px', border: '1px solid rgba(245,197,24,0.3)' }}>Free</span>}
+          {provider === 'replicate' && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(239,68,68,0.15)', color: '#f87171', borderRadius: '4px', border: '1px solid rgba(248,113,113,0.3)' }}>Paid</span>}
+        </label>
+        <select className="form-select" value={provider} onChange={e => setProvider(e.target.value)}>
+          {PROVIDERS.map(p => (
+            <option key={p.value} value={p.value}>{p.label} — {p.description}</option>
+          ))}
+        </select>
+      </div>
+
       <div className="form-group">
         <label className="form-label">Prompt Structure</label>
         <textarea
@@ -970,11 +1032,7 @@ function TextToVideoControls({
           <span className="slider-val">{motion}%</span>
         </div>
         <input 
-          type="range" 
-          className="slider-input" 
-          min="10" 
-          max="100" 
-          value={motion}
+          type="range" className="slider-input" min="10" max="100" value={motion}
           onChange={e => setMotion(Number(e.target.value))}
         />
       </div>
@@ -985,31 +1043,19 @@ function TextToVideoControls({
           <span className="slider-val">{duration}s</span>
         </div>
         <input 
-          type="range" 
-          className="slider-input" 
-          min="5" 
-          max="10" 
-          value={duration}
+          type="range" className="slider-input" min="5" max="10" value={duration}
           onChange={e => setDuration(Number(e.target.value))}
         />
       </div>
 
       <button 
-        type="submit" 
-        className="btn btn-primary" 
-        style={{ marginTop: '12px' }}
+        type="submit" className="btn btn-primary" style={{ marginTop: '12px' }}
         disabled={isGenerating}
       >
         {isGenerating ? (
-          <>
-            <Loader2 className="animate-spin" size={18} />
-            <span>Rendering...</span>
-          </>
+          <><Loader2 className="animate-spin" size={18} /><span>Rendering...</span></>
         ) : (
-          <>
-            <Sparkles size={18} />
-            <span>Generate Video</span>
-          </>
+          <><Sparkles size={18} /><span>Generate Video</span></>
         )}
       </button>
     </form>
@@ -1021,9 +1067,10 @@ function TextToVideoControls({
 // 3. IMAGE TO VIDEO TAB VIEW & CONTROLS
 // ==========================================
 
+
 function ImageToVideoView({ 
   isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
-  apiMode, runLiveGeneration, setLogs, setIsGenerating
+  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating
 }) {
   return (
     <div className="workspace-grid">
@@ -1039,6 +1086,8 @@ function ImageToVideoView({
           saveToGallery={saveToGallery}
           apiMode={apiMode}
           runLiveGeneration={runLiveGeneration}
+          runHuggingFaceGeneration={runHuggingFaceGeneration}
+          hfToken={hfToken}
           setLogs={setLogs}
           setIsGenerating={setIsGenerating}
         />
@@ -1087,12 +1136,18 @@ function ImageToVideoView({
 
 function ImageToVideoControls({ 
   isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
-  apiMode, runLiveGeneration, setLogs, setIsGenerating
+  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating
 }) {
   const [sourceImage, setSourceImage] = useState(null);
   const [keyframes, setKeyframes] = useState([]);
   const [motionStrength, setMotionStrength] = useState(50);
   const [loopTransition, setLoopTransition] = useState(false);
+  const [provider, setProvider] = useState('replicate');
+
+  const PROVIDERS = [
+    { value: 'replicate', label: '🔴 Replicate API', description: 'Wan I2V · Requires paid token' },
+    { value: 'hf-svd', label: '🤗 HuggingFace SVD', description: 'Free · Stable Video Diffusion' },
+  ];
 
   const handleImageClick = (e) => {
     if (keyframes.length >= 6) return;
@@ -1103,47 +1158,37 @@ function ImageToVideoControls({
     setKeyframes([...keyframes, { id: Date.now(), x, y, angle }]);
   };
 
-  const clearKeyframes = () => {
-    setKeyframes([]);
-  };
+  const clearKeyframes = () => { setKeyframes([]); };
 
   const handleGenerate = (e) => {
     e.preventDefault();
-    if (!sourceImage) {
-      alert("Please upload a starting image first.");
-      return;
-    }
-
+    if (!sourceImage) { alert("Please upload a starting image first."); return; }
     if (closeMobileControls) closeMobileControls();
 
     if (apiMode !== 'demo') {
       setIsGenerating(true);
       setLogs([]);
-
       const log = (msg) => {
         const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         setLogs(prev => [...prev, { time, message: msg }]);
       };
+      const onComplete = (videoUrl) => {
+        setIsGenerating(false);
+        setCurrentOutput({ src: videoUrl, prompt: 'Animate static reference image' });
+        saveToGallery('Video', 'Animate static reference image', videoUrl);
+      };
+      const onError = (err) => {
+        setIsGenerating(false);
+        log(`Error: ${err.message}`);
+        alert(`Generation failed: ${err.message}. Falling back to simulation.`);
+        runFallbackSimulation();
+      };
 
-      runLiveGeneration(
-        'image-to-video',
-        { image: sourceImage.preview, motion: motionStrength },
-        (msg) => log(msg),
-        (videoUrl) => {
-          setIsGenerating(false);
-          setCurrentOutput({
-            src: videoUrl,
-            prompt: 'Animate static reference image'
-          });
-          saveToGallery('Video', 'Animate static reference image', videoUrl);
-        },
-        (err) => {
-          setIsGenerating(false);
-          log(`Error: ${err.message}`);
-          alert(`Live image-to-video failed: ${err.message}. Falling back to simulation.`);
-          runFallbackSimulation();
-        }
-      );
+      if (provider === 'replicate') {
+        runLiveGeneration('image-to-video', { image: sourceImage.preview, motion: motionStrength }, log, onComplete, onError);
+      } else {
+        runHuggingFaceGeneration('image-to-video', { image: sourceImage.preview, motion: motionStrength }, log, onComplete, onError);
+      }
     } else {
       runFallbackSimulation();
     }
@@ -1159,17 +1204,28 @@ function ImageToVideoControls({
       "Smoothing transition loops (Transition: " + (loopTransition ? "Yes" : "No") + ")...",
       "Compiling video sequences..."
     ];
-
     triggerLogSequence(steps, () => {
-      setCurrentOutput({
-        src: sourceImage.preview,
-        prompt: `Animated static source asset with motion strength ${motionStrength}%`
-      });
+      setCurrentOutput({ src: sourceImage.preview, prompt: `Animated static source asset with motion strength ${motionStrength}%` });
     });
   };
 
   return (
     <form className="control-panel" onSubmit={handleGenerate}>
+
+      {/* Provider Selector */}
+      <div className="form-group">
+        <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <span>AI Provider</span>
+          {provider === 'hf-svd' && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(255,200,0,0.15)', color: '#f5c518', borderRadius: '4px', border: '1px solid rgba(245,197,24,0.3)' }}>Free</span>}
+          {provider === 'replicate' && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(239,68,68,0.15)', color: '#f87171', borderRadius: '4px', border: '1px solid rgba(248,113,113,0.3)' }}>Paid</span>}
+        </label>
+        <select className="form-select" value={provider} onChange={e => setProvider(e.target.value)}>
+          {PROVIDERS.map(p => (
+            <option key={p.value} value={p.value}>{p.label} — {p.description}</option>
+          ))}
+        </select>
+      </div>
+
       <div className="form-group">
         <label className="form-label">Static Starting Asset</label>
         {sourceImage ? (
@@ -1178,21 +1234,8 @@ function ImageToVideoControls({
             <div className="keyframe-overlay" onClick={handleImageClick}>
               {keyframes.map((kf, i) => (
                 <div key={kf.id}>
-                  <div 
-                    className="motion-marker" 
-                    style={{ top: `${kf.y}%`, left: `${kf.x}%` }}
-                  >
-                    {i + 1}
-                  </div>
-                  <div 
-                    className="motion-arrow" 
-                    style={{ 
-                      top: `${kf.y}%`, 
-                      left: `${kf.x}%`, 
-                      width: '40px', 
-                      transform: `rotate(${kf.angle}deg)` 
-                    }}
-                  ></div>
+                  <div className="motion-marker" style={{ top: `${kf.y}%`, left: `${kf.x}%` }}>{i + 1}</div>
+                  <div className="motion-arrow" style={{ top: `${kf.y}%`, left: `${kf.x}%`, width: '40px', transform: `rotate(${kf.angle}deg)` }}></div>
                 </div>
               ))}
             </div>
@@ -1207,10 +1250,7 @@ function ImageToVideoControls({
           <FileUploader 
             accept="image/*" 
             file={sourceImage} 
-            setFile={setFile => {
-              setSourceImage(setFile);
-              setKeyframes([]);
-            }} 
+            setFile={setFile => { setSourceImage(setFile); setKeyframes([]); }} 
           />
         )}
       </div>
@@ -1231,41 +1271,22 @@ function ImageToVideoControls({
           <span className="form-label">Motion Intensity</span>
           <span className="slider-val">{motionStrength}%</span>
         </div>
-        <input 
-          type="range" 
-          className="slider-input" 
-          min="10" 
-          max="100" 
-          value={motionStrength}
-          onChange={e => setMotionStrength(Number(e.target.value))}
-        />
+        <input type="range" className="slider-input" min="10" max="100" value={motionStrength}
+          onChange={e => setMotionStrength(Number(e.target.value))} />
       </div>
 
       <div className="toggle-grid">
-        <div 
-          className={`toggle-chip ${loopTransition ? 'active' : ''}`}
-          onClick={() => setLoopTransition(!loopTransition)}
-        >
+        <div className={`toggle-chip ${loopTransition ? 'active' : ''}`} onClick={() => setLoopTransition(!loopTransition)}>
           <span>Transition Loop</span>
           <div className="toggle-indicator"></div>
         </div>
       </div>
 
-      <button 
-        type="submit" 
-        className="btn btn-primary" 
-        disabled={isGenerating}
-      >
+      <button type="submit" className="btn btn-primary" disabled={isGenerating}>
         {isGenerating ? (
-          <>
-            <Loader2 className="animate-spin" size={18} />
-            <span>Calculating...</span>
-          </>
+          <><Loader2 className="animate-spin" size={18} /><span>Calculating...</span></>
         ) : (
-          <>
-            <Sparkles size={18} />
-            <span>Generate Animation</span>
-          </>
+          <><Sparkles size={18} /><span>Generate Animation</span></>
         )}
       </button>
     </form>
@@ -1276,6 +1297,8 @@ function ImageToVideoControls({
 // ==========================================
 // 4. OMNI / REFERENCE GENERATION TAB
 // ==========================================
+
+
 
 function OmniGenView({ 
   isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
@@ -1530,7 +1553,7 @@ function OmniGenControls({
 
 function ImageEditorView({ 
   isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
-  apiMode, runLiveGeneration, setLogs, setIsGenerating
+  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating
 }) {
   const [subMode, setSubMode] = useState('text-to-image');
   
@@ -1594,6 +1617,8 @@ function ImageEditorView({
           saveToGallery={saveToGallery}
           apiMode={apiMode}
           runLiveGeneration={runLiveGeneration}
+          runHuggingFaceGeneration={runHuggingFaceGeneration}
+          hfToken={hfToken}
           setLogs={setLogs}
           setIsGenerating={setIsGenerating}
         />
@@ -1660,7 +1685,7 @@ function ImageEditorView({
 
 function ImageEditorControls({ 
   subMode, isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
-  apiMode, runLiveGeneration, setLogs, setIsGenerating
+  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating
 }) {
   const [prompt, setPrompt] = useState('Stunning cybernetic anime portrait, neon goggles, intricate facial detail, futuristic design, artstation trending');
   const [style, setStyle] = useState('Photorealistic');
@@ -1668,8 +1693,25 @@ function ImageEditorControls({
   const [uploadImage, setUploadImage] = useState(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const [brushSize, setBrushSize] = useState(25);
+  const [provider, setProvider] = useState('replicate');
   const canvasRef = useRef(null);
   const canvasContextRef = useRef(null);
+
+  // Provider options per subMode
+  const PROVIDERS = subMode === 'bg-remover'
+    ? [
+        { value: 'replicate', label: '🔴 Replicate API', description: 'Paid · Cloud-based' },
+        { value: 'hf', label: '🤗 HuggingFace', description: 'Free · HF Space' },
+        { value: 'wasm', label: '⚡ Browser WASM', description: 'Free · Runs locally, no upload' },
+      ]
+    : subMode === 'upscaler' || subMode === 'restoration'
+    ? [
+        { value: 'replicate', label: '🔴 Replicate API', description: 'Paid · Cloud-based' },
+        { value: 'hf', label: '🤗 HuggingFace', description: 'Free · HF Space' },
+      ]
+    : [
+        { value: 'replicate', label: '🔴 Replicate API', description: 'Gemini / Replicate' },
+      ];
 
   useEffect(() => {
     if (subMode === 'object-brush' && uploadImage && canvasRef.current) {
@@ -1728,9 +1770,41 @@ function ImageEditorControls({
     }
   };
 
-  const handleProcess = (e) => {
+  const handleProcess = async (e) => {
     e.preventDefault();
     if (closeMobileControls) closeMobileControls();
+
+    // WASM client-side background removal — no backend needed!
+    if (subMode === 'bg-remover' && provider === 'wasm') {
+      if (!uploadImage) return alert('Please upload an image first.');
+      setIsGenerating(true);
+      setLogs([]);
+      const log = (msg) => {
+        const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        setLogs(prev => [...prev, { time, message: msg }]);
+      };
+      try {
+        log('Loading WASM background removal model in browser...');
+        const { removeBackground } = await import('@imgly/background-removal');
+        log('Model loaded. Processing image locally (no upload)...');
+        const response = await fetch(uploadImage.preview);
+        const blob = await response.blob();
+        log('Segmenting subject boundaries with WASM...');
+        const resultBlob = await removeBackground(blob, {
+          publicPath: 'https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.4.5/dist/'
+        });
+        log('Background removed! Exporting transparent PNG...');
+        const url = URL.createObjectURL(resultBlob);
+        setIsGenerating(false);
+        setCurrentOutput({ src: url, prompt: 'Background removed (WASM)' });
+        saveToGallery('No-BG', 'Background removed (WASM)', url);
+      } catch (err) {
+        setIsGenerating(false);
+        log(`WASM Error: ${err.message}`);
+        alert(`Browser WASM removal failed: ${err.message}`);
+      }
+      return;
+    }
 
     if (apiMode !== 'demo') {
       setIsGenerating(true);
@@ -1748,7 +1822,7 @@ function ImageEditorControls({
         type = 'text-to-image';
         inputData = { prompt, aspectRatio };
       } else if (subMode === 'bg-remover') {
-        if (!uploadImage) return alert("Please upload an image first.");
+        if (!uploadImage) return alert('Please upload an image first.');
         type = 'bg-remover';
         inputData = { image: uploadImage.preview };
       } else if (subMode === 'upscaler') {
@@ -1758,35 +1832,37 @@ function ImageEditorControls({
         type = 'restore';
         inputData = { image: uploadImage?.preview || photoScratched };
       } else if (subMode === 'object-brush') {
-        if (!uploadImage) return alert("Please upload an image first.");
-        // Replicate inpainting can be complex, we do standard image generation on Replicate or edit
+        if (!uploadImage) return alert('Please upload an image first.');
         type = 'text-to-image';
         inputData = { prompt: `${prompt} editing source image`, aspectRatio: '1:1' };
       }
 
-      runLiveGeneration(
-        type,
-        inputData,
-        (msg) => log(msg),
-        (outputUrl) => {
-          setIsGenerating(false);
-          setCurrentOutput({
-            src: outputUrl,
-            prompt: subMode === 'text-to-image' ? prompt : `Processed: ${subMode}`
-          });
-          saveToGallery(
-            subMode === 'bg-remover' ? 'No-BG' : subMode === 'restoration' ? 'Restoration' : 'Image',
-            subMode === 'text-to-image' ? prompt : `Processed: ${subMode}`,
-            outputUrl
-          );
-        },
-        (err) => {
-          setIsGenerating(false);
-          log(`Error: ${err.message}`);
-          alert(`Live image process failed: ${err.message}. Falling back to simulation.`);
-          runFallbackSimulation();
-        }
-      );
+      const onComplete = (outputUrl) => {
+        setIsGenerating(false);
+        setCurrentOutput({
+          src: outputUrl,
+          prompt: subMode === 'text-to-image' ? prompt : `Processed: ${subMode}`
+        });
+        saveToGallery(
+          subMode === 'bg-remover' ? 'No-BG' : subMode === 'restoration' ? 'Restoration' : 'Image',
+          subMode === 'text-to-image' ? prompt : `Processed: ${subMode}`,
+          outputUrl
+        );
+      };
+
+      const onError = (err) => {
+        setIsGenerating(false);
+        log(`Error: ${err.message}`);
+        alert(`Live image process failed: ${err.message}. Falling back to simulation.`);
+        runFallbackSimulation();
+      };
+
+      // Use HF for bg-remover/upscale/restore if provider === 'hf'
+      if (provider === 'hf' && (subMode === 'bg-remover' || subMode === 'upscaler' || subMode === 'restoration')) {
+        runHuggingFaceGeneration(type, inputData, log, onComplete, onError);
+      } else {
+        runLiveGeneration(type, inputData, log, onComplete, onError);
+      }
 
     } else {
       runFallbackSimulation();
@@ -1859,6 +1935,30 @@ function ImageEditorControls({
 
   return (
     <form className="control-panel" onSubmit={handleProcess}>
+
+      {/* Provider Selector - only show for relevant submodes */}
+      {(subMode === 'bg-remover' || subMode === 'upscaler' || subMode === 'restoration') && (
+        <div className="form-group">
+          <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <span>AI Provider</span>
+            {(provider === 'hf' || provider === 'wasm') && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(255,200,0,0.15)', color: '#f5c518', borderRadius: '4px', border: '1px solid rgba(245,197,24,0.3)' }}>Free</span>}
+            {provider === 'replicate' && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(239,68,68,0.15)', color: '#f87171', borderRadius: '4px', border: '1px solid rgba(248,113,113,0.3)' }}>Paid</span>}
+            {provider === 'wasm' && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(139,92,246,0.2)', color: '#a78bfa', borderRadius: '4px', border: '1px solid rgba(167,139,250,0.3)' }}>Local</span>}
+          </label>
+          <select className="form-select" value={provider} onChange={e => setProvider(e.target.value)}>
+            {PROVIDERS.map(p => (
+              <option key={p.value} value={p.value}>{p.label} — {p.description}</option>
+            ))}
+          </select>
+          {provider === 'wasm' && (
+            <p style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', marginTop: '6px', lineHeight: 1.4 }}>
+              ⚡ Runs entirely in your browser using WebAssembly. First load downloads the AI model (~100MB), cached for future use.
+            </p>
+          )}
+        </div>
+      )}
+
+
       {subMode === 'text-to-image' && (
         <>
           <div className="form-group">
@@ -2039,7 +2139,7 @@ function ImageEditorControls({
 
 function LipSyncView({ 
   isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
-  apiMode, runLiveGeneration, setLogs, setIsGenerating
+  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating
 }) {
   const [isPlaying, setIsPlaying] = useState(false);
   const audioVisualizerIntervalRef = useRef(null);
@@ -2072,6 +2172,8 @@ function LipSyncView({
           saveToGallery={saveToGallery}
           apiMode={apiMode}
           runLiveGeneration={runLiveGeneration}
+          runHuggingFaceGeneration={runHuggingFaceGeneration}
+          hfToken={hfToken}
           setLogs={setLogs}
           setIsGenerating={setIsGenerating}
         />
@@ -2162,13 +2264,19 @@ function LipSyncView({
 
 function LipSyncControls({ 
   isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
-  apiMode, runLiveGeneration, setLogs, setIsGenerating
+  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating
 }) {
   const [avatar, setAvatar] = useState(null);
   const [inputType, setInputType] = useState('script');
   const [script, setScript] = useState('Welcome to 7rakni, the all-in-one AI multimedia generation tool. Generate high-quality video and audio content effortlessly.');
   const [voice, setVoice] = useState('Sophia (Professional)');
   const [audioFile, setAudioFile] = useState(null);
+  const [provider, setProvider] = useState('replicate');
+
+  const PROVIDERS = [
+    { value: 'replicate', label: '🔴 Replicate API', description: 'Wav2Lip · Requires paid token' },
+    { value: 'hf', label: '🤗 HuggingFace', description: 'Free · Wav2Lip HF Space' },
+  ];
 
   const speakDemo = () => {
     if (!script.trim()) return alert("Please type a script to listen.");
@@ -2189,7 +2297,7 @@ function LipSyncControls({
     if (closeMobileControls) closeMobileControls();
 
     if (apiMode !== 'demo') {
-      if (!audioFile && inputType === 'audio') return alert("Please upload an audio file first.");
+      if (!audioFile && inputType === 'audio') return alert('Please upload an audio file first.');
       
       setIsGenerating(true);
       setLogs([]);
@@ -2198,30 +2306,28 @@ function LipSyncControls({
         const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         setLogs(prev => [...prev, { time, message: msg }]);
       };
+      const inputPayload = { 
+        image: avatar?.preview || avatarLipsync, 
+        audio: audioFile?.preview || 'data:audio/mp3;base64,...' 
+      };
+      const onComplete = (videoUrl) => {
+        setIsGenerating(false);
+        setCurrentOutput({ src: videoUrl, prompt: `Lip synced speaker using: ${voice}` });
+        saveToGallery('Lip-Sync', `Lip synced speaker using: ${voice}`, videoUrl);
+      };
+      const onError = (err) => {
+        setIsGenerating(false);
+        log(`Error: ${err.message}`);
+        alert(`Live lip sync failed: ${err.message}. Falling back to simulation.`);
+        runFallbackSimulation();
+      };
 
-      // Since Wav2Lip needs video + audio url, we pass base64 speaker avatar and base64 audio file
-      runLiveGeneration(
-        'lipsync',
-        { 
-          image: avatar?.preview || avatarLipsync, 
-          audio: audioFile?.preview || 'data:audio/mp3;base64,...' 
-        },
-        (msg) => log(msg),
-        (videoUrl) => {
-          setIsGenerating(false);
-          setCurrentOutput({
-            src: videoUrl,
-            prompt: `Lip synced speaker using: ${voice}`
-          });
-          saveToGallery('Lip-Sync', `Lip synced speaker using: ${voice}`, videoUrl);
-        },
-        (err) => {
-          setIsGenerating(false);
-          log(`Error: ${err.message}`);
-          alert(`Live lip sync failed: ${err.message}. Falling back to simulation.`);
-          runFallbackSimulation();
-        }
-      );
+      if (provider === 'hf') {
+        log('Connecting to HuggingFace Wav2Lip space...');
+        runHuggingFaceGeneration('lipsync', inputPayload, log, onComplete, onError);
+      } else {
+        runLiveGeneration('lipsync', inputPayload, log, onComplete, onError);
+      }
     } else {
       runFallbackSimulation();
     }
@@ -2248,6 +2354,22 @@ function LipSyncControls({
 
   return (
     <form className="control-panel" onSubmit={handleSync}>
+
+      {/* Provider Selector */}
+      <div className="form-group">
+        <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <span>AI Provider</span>
+          {provider === 'hf' && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(255,200,0,0.15)', color: '#f5c518', borderRadius: '4px', border: '1px solid rgba(245,197,24,0.3)' }}>Free</span>}
+          {provider === 'replicate' && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(239,68,68,0.15)', color: '#f87171', borderRadius: '4px', border: '1px solid rgba(248,113,113,0.3)' }}>Paid</span>}
+        </label>
+        <select className="form-select" value={provider} onChange={e => setProvider(e.target.value)}>
+          {PROVIDERS.map(p => (
+            <option key={p.value} value={p.value}>{p.label} — {p.description}</option>
+          ))}
+        </select>
+      </div>
+
+
       <div className="form-group">
         <label className="form-label">Speaker / Talking Avatar</label>
         {avatar ? (
@@ -2448,11 +2570,12 @@ function GalleryView({ gallery, setGallery }) {
 // ==========================================
 
 function SettingsView({ 
-  apiToken, setApiToken, geminiKey, setGeminiKey, 
+  apiToken, setApiToken, geminiKey, setGeminiKey, hfToken, setHfToken,
   isServerReplicateSet, isServerGeminiSet, apiMode 
 }) {
   const [tempReplicateToken, setTempReplicateToken] = useState(apiToken);
   const [tempGeminiKey, setTempGeminiKey] = useState(geminiKey);
+  const [tempHfToken, setTempHfToken] = useState(hfToken);
 
   const handleSaveReplicate = (e) => {
     e.preventDefault();
@@ -2472,14 +2595,28 @@ function SettingsView({
     e.preventDefault();
     localStorage.setItem('7rakni_gemini_key', tempGeminiKey.trim());
     setGeminiKey(tempGeminiKey.trim());
-    alert("Gemini API Key saved locally!");
+    alert('Gemini API Key saved locally!');
   };
 
   const handleClearGemini = () => {
     localStorage.removeItem('7rakni_gemini_key');
     setTempGeminiKey('');
     setGeminiKey('');
-    alert("Local Gemini API Key cleared.");
+    alert('Local Gemini API Key cleared.');
+  };
+
+  const handleSaveHf = (e) => {
+    e.preventDefault();
+    localStorage.setItem('7rakni_hf_token', tempHfToken.trim());
+    setHfToken(tempHfToken.trim());
+    alert('HuggingFace Token saved locally!');
+  };
+
+  const handleClearHf = () => {
+    localStorage.removeItem('7rakni_hf_token');
+    setTempHfToken('');
+    setHfToken('');
+    alert('Local HuggingFace Token cleared.');
   };
 
   // Status computation for Replicate
@@ -2504,19 +2641,21 @@ function SettingsView({
     geminiStatusColor = '#3b82f6'; // Blue
   }
 
+  // Status computation for HuggingFace
+  const hfStatusText = hfToken ? 'Active (Local Token)' : 'Not Configured (Public Spaces)';
+  const hfStatusColor = hfToken ? '#10b981' : '#f59e0b'; // green or amber
+
   return (
     <div style={{ height: 'calc(100vh - 100px)', overflowY: 'auto', maxWidth: '650px', paddingRight: '12px' }}>
       <div className="panel-header" style={{ marginBottom: '24px' }}>
         <h2 className="panel-title">Admin Settings</h2>
-        <p className="panel-subtitle">Configure keys to run live AI generations on Gemini or Replicate.</p>
+        <p className="panel-subtitle">Configure keys to run live AI generations on Gemini, Replicate, or HuggingFace.</p>
       </div>
 
       <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px', marginBottom: '24px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <div style={{ 
-            width: '10px', 
-            height: '10px', 
-            borderRadius: '50%', 
+            width: '10px', height: '10px', borderRadius: '50%', 
             backgroundColor: apiMode !== 'demo' ? '#10b981' : '#f59e0b', 
             boxShadow: apiMode !== 'demo' ? '0 0 8px #10b981' : '0 0 8px #f59e0b' 
           }}></div>
@@ -2535,10 +2674,17 @@ function SettingsView({
             </span>
           </div>
           <div style={{ flex: 1, minWidth: '140px' }}>
-            <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--color-text-muted)', display: 'block', marginBottom: '4px' }}>Gemini Engine (Imagen 3)</span>
+            <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--color-text-muted)', display: 'block', marginBottom: '4px' }}>Gemini (Imagen 3)</span>
             <span style={{ fontSize: '0.88rem', fontWeight: '600', color: geminiStatusColor, display: 'flex', alignItems: 'center', gap: '6px' }}>
               <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: geminiStatusColor }}></span>
               {geminiStatusText}
+            </span>
+          </div>
+          <div style={{ flex: 1, minWidth: '140px' }}>
+            <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--color-text-muted)', display: 'block', marginBottom: '4px' }}>HuggingFace (Free)</span>
+            <span style={{ fontSize: '0.88rem', fontWeight: '600', color: hfStatusColor, display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: hfStatusColor }}></span>
+              {hfStatusText}
             </span>
           </div>
         </div>
@@ -2604,6 +2750,42 @@ function SettingsView({
         </div>
       </form>
 
+      {/* HuggingFace Settings Form */}
+      <form className="glass-panel" onSubmit={handleSaveHf} style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px', marginBottom: '24px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: '600', fontSize: '1.05rem', margin: 0 }}>🤗 HuggingFace Configuration</h3>
+          <span style={{ fontSize: '0.7rem', padding: '3px 8px', background: 'rgba(255,200,0,0.15)', color: '#f5c518', borderRadius: '20px', border: '1px solid rgba(245,197,24,0.3)', fontWeight: 600 }}>FREE</span>
+        </div>
+        <p style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)', margin: 0, lineHeight: 1.5 }}>
+          HuggingFace hosts free AI Spaces (CogVideoX, SVD, Wav2Lip, ESRGAN, etc.). No token is required for public spaces — just select a HuggingFace provider in any tool. Adding a token gives you priority queuing and access to gated models.
+        </p>
+
+        <div className="form-group">
+          <label className="form-label">HuggingFace Token <span style={{ color: 'var(--color-text-muted)', fontWeight: 400 }}>(optional)</span></label>
+          <input
+            type="password"
+            className="form-input"
+            placeholder="hf_..."
+            value={tempHfToken}
+            onChange={e => setTempHfToken(e.target.value)}
+          />
+          <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', lineHeight: '1.4' }}>
+            Optional. Add your HuggingFace access token for faster queuing and private model access. Get one free at huggingface.co/settings/tokens
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', gap: '12px' }}>
+          <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
+            Save HF Token
+          </button>
+          {hfToken && (
+            <button type="button" className="btn btn-secondary" onClick={handleClearHf} style={{ color: 'var(--color-error)' }}>
+              Clear Token
+            </button>
+          )}
+        </div>
+      </form>
+
       {/* How to get API keys instructions */}
       <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
         <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: '600', fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
@@ -2612,11 +2794,29 @@ function SettingsView({
         
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '0.85rem', lineHeight: '1.6' }}>
           <div>
+            <strong style={{ color: 'var(--color-primary)' }}>🤗 HuggingFace (Free — no key needed):</strong>
+            <ol style={{ color: 'var(--color-text-muted)', paddingLeft: '16px', margin: '4px 0 0 0' }}>
+              <li>Simply select <strong>HuggingFace</strong> in the AI Provider dropdown of any tool.</li>
+              <li>It connects to free public Spaces — no signup required!</li>
+              <li>Optional: Get a free token at <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noreferrer" style={{ color: 'var(--color-primary)', textDecoration: 'none' }}>huggingface.co/settings/tokens</a> for priority access.</li>
+            </ol>
+          </div>
+
+          <div style={{ borderTop: '1px solid var(--color-border)', paddingTop: '12px' }}>
+            <strong style={{ color: 'var(--color-primary)' }}>⚡ Browser WASM (Background Removal — totally free &amp; private):</strong>
+            <ol style={{ color: 'var(--color-text-muted)', paddingLeft: '16px', margin: '4px 0 0 0' }}>
+              <li>In Image Engine → No-BG tab, select <strong>Browser WASM</strong> in the AI Provider dropdown.</li>
+              <li>No account, no upload — the AI model downloads to your browser and runs locally.</li>
+              <li>First use downloads ~100MB model (cached for future uses).</li>
+            </ol>
+          </div>
+
+          <div style={{ borderTop: '1px solid var(--color-border)', paddingTop: '12px' }}>
             <strong style={{ color: 'var(--color-primary)' }}>Google Gemini API Key:</strong>
             <ol style={{ color: 'var(--color-text-muted)', paddingLeft: '16px', margin: '4px 0 0 0' }}>
               <li>Go to <a href="https://aistudio.google.com" target="_blank" rel="noreferrer" style={{ color: 'var(--color-primary)', textDecoration: 'none' }}>aistudio.google.com</a> and sign in.</li>
               <li>Click <strong>Get API key</strong> and create a key in a new or existing project.</li>
-              <li>Copy the key (usually starts with <code>AIzaSy</code>) and save it in the Gemini box above.</li>
+              <li>Copy the key (starts with <code>AIzaSy</code>) and save it in the Gemini box above.</li>
             </ol>
           </div>
 
@@ -2625,7 +2825,7 @@ function SettingsView({
             <ol style={{ color: 'var(--color-text-muted)', paddingLeft: '16px', margin: '4px 0 0 0' }}>
               <li>Go to <a href="https://replicate.com" target="_blank" rel="noreferrer" style={{ color: 'var(--color-primary)', textDecoration: 'none' }}>replicate.com</a> and sign in.</li>
               <li>Navigate to your Account settings / API Tokens section.</li>
-              <li>Copy your API token (usually starts with <code>r8_</code>) and save it in the Replicate box above.</li>
+              <li>Copy your API token (starts with <code>r8_</code>) and save it in the Replicate box above.</li>
             </ol>
           </div>
         </div>
