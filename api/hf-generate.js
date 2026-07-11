@@ -12,9 +12,9 @@ const CORS_HEADERS = {
 // Map of HuggingFace Space IDs and endpoints for each task type
 const HF_SPACES = {
   'text-to-video': {
-    space: 'THUDM/CogVideoX-5B-Space',
-    api: '/generate',
-    description: 'CogVideoX 5B'
+    space: 'prithivMLmods/NAVA-Text-to-Video',
+    api: '/infer_fn',
+    description: 'NAVA Text-to-Video'
   },
   'image-to-video': {
     space: 'multimodalart/stable-video-diffusion',
@@ -91,13 +91,14 @@ export default async function handler(req, res) {
     switch (type) {
       case 'text-to-video':
         args = [
-          input.prompt,       // prompt
-          null,               // image_input
-          null,               // video_input
-          0.8,                // video_strength
-          -1,                 // seed_value
-          false,              // scale_status
-          false               // rife_status
+          input.prompt,       // user_prompt
+          input.prompt,       // rewritten_prompt
+          null,               // image_file
+          null,               // spk_wav_1
+          null,               // spk_wav_2
+          15,                 // steps (lower = faster)
+          2,                  // duration_sec (2 seconds)
+          "16:9 (1280×704)"   // aspect_ratio
         ];
         break;
 
