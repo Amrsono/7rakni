@@ -44,7 +44,10 @@ export default function App() {
 
   // API Config States
   const [apiToken, setApiToken] = useState(localStorage.getItem('7rakni_api_token') || '');
+  const [geminiKey, setGeminiKey] = useState(localStorage.getItem('7rakni_gemini_key') || '');
   const [isServerKeySet, setIsServerKeySet] = useState(false);
+  const [isServerReplicateSet, setIsServerReplicateSet] = useState(false);
+  const [isServerGeminiSet, setIsServerGeminiSet] = useState(false);
   const [apiMode, setApiMode] = useState('demo');
 
   // Initialize Gallery with mock items in LocalStorage if empty
@@ -99,15 +102,25 @@ export default function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({})
         });
-        // If server returns 400 (missing fields), it means it passed the token check -> server key exists!
-        // If it returns 401, it means no token is set on server.
-        if (response.status === 400) {
+        if (response.ok) {
+          const data = await response.json();
           setIsServerKeySet(true);
+          setIsServerReplicateSet(data.replicateServerKeySet || false);
+          setIsServerGeminiSet(data.geminiServerKeySet || false);
+        } else if (response.status === 400) {
+          // Fallback compatibility if the server returned 400 before update
+          setIsServerKeySet(true);
+          setIsServerReplicateSet(true);
+          setIsServerGeminiSet(false);
         } else {
           setIsServerKeySet(false);
+          setIsServerReplicateSet(false);
+          setIsServerGeminiSet(false);
         }
       } catch (e) {
         setIsServerKeySet(false);
+        setIsServerReplicateSet(false);
+        setIsServerGeminiSet(false);
       }
     };
     detectServerToken();
@@ -115,14 +128,14 @@ export default function App() {
 
   // Determine active API Mode
   useEffect(() => {
-    if (apiToken) {
+    if (apiToken || geminiKey) {
       setApiMode('live-local');
     } else if (isServerKeySet) {
       setApiMode('live-server');
     } else {
       setApiMode('demo');
     }
-  }, [apiToken, isServerKeySet]);
+  }, [apiToken, geminiKey, isServerKeySet]);
 
   // Save to Gallery helper
   const saveToGallery = (type, prompt, src, extras = {}) => {
@@ -162,6 +175,7 @@ export default function App() {
   // Live generation API handler with polling support
   const runLiveGeneration = async (type, input, onProgressLog, onComplete, onError) => {
     const localToken = localStorage.getItem('7rakni_api_token') || '';
+    const localGeminiKey = localStorage.getItem('7rakni_gemini_key') || '';
     
     try {
       onProgressLog("Initializing API gateway request...");
@@ -169,7 +183,8 @@ export default function App() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-replicate-token': localToken
+          'x-replicate-token': localToken,
+          'x-gemini-key': localGeminiKey
         },
         body: JSON.stringify({ type, input })
       });
@@ -177,6 +192,15 @@ export default function App() {
       const prediction = await response.json();
       if (!response.ok) {
         throw new Error(prediction.error || 'Server returned an error starting prediction');
+      }
+
+      // Check if prediction is already complete (like synchronous Gemini predictions)
+      if (prediction.status === 'succeeded') {
+        onProgressLog(`Generation completed! Fetching media asset.`);
+        const output = prediction.output;
+        let finalUrl = Array.isArray(output) ? output[0] : output;
+        onComplete(finalUrl);
+        return;
       }
 
       onProgressLog(`Prediction created. Task ID: ${prediction.id.substring(0, 8)}...`);
@@ -354,7 +378,11 @@ export default function App() {
           <SettingsView 
             apiToken={apiToken} 
             setApiToken={setApiToken} 
+            geminiKey={geminiKey}
+            setGeminiKey={setGeminiKey}
             isServerKeySet={isServerKeySet} 
+            isServerReplicateSet={isServerReplicateSet}
+            isServerGeminiSet={isServerGeminiSet}
             apiMode={apiMode}
           />
         )}
@@ -2419,74 +2447,188 @@ function GalleryView({ gallery, setGallery }) {
 // 8. ADMIN SETTINGS VIEW
 // ==========================================
 
-function SettingsView({ apiToken, setApiToken, isServerKeySet, apiMode }) {
-  const [tempToken, setTempToken] = useState(apiToken);
+function SettingsView({ 
+  apiToken, setApiToken, geminiKey, setGeminiKey, 
+  isServerReplicateSet, isServerGeminiSet, apiMode 
+}) {
+  const [tempReplicateToken, setTempReplicateToken] = useState(apiToken);
+  const [tempGeminiKey, setTempGeminiKey] = useState(geminiKey);
 
-  const handleSave = (e) => {
+  const handleSaveReplicate = (e) => {
     e.preventDefault();
-    localStorage.setItem('7rakni_api_token', tempToken.trim());
-    setApiToken(tempToken.trim());
+    localStorage.setItem('7rakni_api_token', tempReplicateToken.trim());
+    setApiToken(tempReplicateToken.trim());
     alert("Replicate API Token saved locally!");
   };
 
-  const handleClear = () => {
+  const handleClearReplicate = () => {
     localStorage.removeItem('7rakni_api_token');
-    setTempToken('');
+    setTempReplicateToken('');
     setApiToken('');
-    alert("Local API Token cleared.");
+    alert("Local Replicate API Token cleared.");
   };
 
+  const handleSaveGemini = (e) => {
+    e.preventDefault();
+    localStorage.setItem('7rakni_gemini_key', tempGeminiKey.trim());
+    setGeminiKey(tempGeminiKey.trim());
+    alert("Gemini API Key saved locally!");
+  };
+
+  const handleClearGemini = () => {
+    localStorage.removeItem('7rakni_gemini_key');
+    setTempGeminiKey('');
+    setGeminiKey('');
+    alert("Local Gemini API Key cleared.");
+  };
+
+  // Status computation for Replicate
+  let replicateStatusText = 'Not Configured';
+  let replicateStatusColor = 'var(--color-text-muted)';
+  if (apiToken) {
+    replicateStatusText = 'Active (Local Key)';
+    replicateStatusColor = '#10b981'; // Green
+  } else if (isServerReplicateSet) {
+    replicateStatusText = 'Active (Server Key)';
+    replicateStatusColor = '#3b82f6'; // Blue
+  }
+
+  // Status computation for Gemini
+  let geminiStatusText = 'Not Configured';
+  let geminiStatusColor = 'var(--color-text-muted)';
+  if (geminiKey) {
+    geminiStatusText = 'Active (Local Key)';
+    geminiStatusColor = '#10b981'; // Green
+  } else if (isServerGeminiSet) {
+    geminiStatusText = 'Active (Server Key)';
+    geminiStatusColor = '#3b82f6'; // Blue
+  }
+
   return (
-    <div style={{ height: 'calc(100vh - 100px)', overflowY: 'auto', maxWidth: '600px' }}>
+    <div style={{ height: 'calc(100vh - 100px)', overflowY: 'auto', maxWidth: '650px', paddingRight: '12px' }}>
       <div className="panel-header" style={{ marginBottom: '24px' }}>
         <h2 className="panel-title">Admin Settings</h2>
-        <p className="panel-subtitle">Configure keys to run live AI generations on Replicate.</p>
+        <p className="panel-subtitle">Configure keys to run live AI generations on Gemini or Replicate.</p>
       </div>
 
-      <form className="glass-panel" onSubmit={handleSave} style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px', marginBottom: '24px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <div style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: apiMode !== 'demo' ? '#10b981' : '#f59e0b', boxShadow: apiMode !== 'demo' ? '0 0 8px #10b981' : '0 0 8px #f59e0b' }}></div>
+          <div style={{ 
+            width: '10px', 
+            height: '10px', 
+            borderRadius: '50%', 
+            backgroundColor: apiMode !== 'demo' ? '#10b981' : '#f59e0b', 
+            boxShadow: apiMode !== 'demo' ? '0 0 8px #10b981' : '0 0 8px #f59e0b' 
+          }}></div>
           <span style={{ fontWeight: '600', fontSize: '0.92rem' }}>
             System Status: {apiMode === 'live-local' ? 'Live AI (Local Key Active)' : apiMode === 'live-server' ? 'Live AI (Server Key Active)' : 'Demo Mode (Simulation Mode)'}
           </span>
         </div>
 
+        {/* API Status Badges */}
+        <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', borderTop: '1px solid var(--color-border)', paddingTop: '16px' }}>
+          <div style={{ flex: 1, minWidth: '140px' }}>
+            <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--color-text-muted)', display: 'block', marginBottom: '4px' }}>Replicate Engine</span>
+            <span style={{ fontSize: '0.88rem', fontWeight: '600', color: replicateStatusColor, display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: replicateStatusColor }}></span>
+              {replicateStatusText}
+            </span>
+          </div>
+          <div style={{ flex: 1, minWidth: '140px' }}>
+            <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--color-text-muted)', display: 'block', marginBottom: '4px' }}>Gemini Engine (Imagen 3)</span>
+            <span style={{ fontSize: '0.88rem', fontWeight: '600', color: geminiStatusColor, display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: geminiStatusColor }}></span>
+              {geminiStatusText}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Gemini Settings Form */}
+      <form className="glass-panel" onSubmit={handleSaveGemini} style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px', marginBottom: '24px' }}>
+        <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: '600', fontSize: '1.05rem', margin: 0 }}>Google Gemini Configuration</h3>
+        
+        <div className="form-group">
+          <label className="form-label">Gemini API Key</label>
+          <input
+            type="password"
+            className="form-input"
+            placeholder="AIzaSy..."
+            value={tempGeminiKey}
+            onChange={e => setTempGeminiKey(e.target.value)}
+          />
+          <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', lineHeight: '1.4' }}>
+            Used for high-speed, premium image generations via Imagen 3. This key is saved 100% locally in your browser's local storage and only forwarded securely to the serverless function.
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', gap: '12px' }}>
+          <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
+            Save Gemini Key
+          </button>
+          {geminiKey && (
+            <button type="button" className="btn btn-secondary" onClick={handleClearGemini} style={{ color: 'var(--color-error)' }}>
+              Clear Key
+            </button>
+          )}
+        </div>
+      </form>
+
+      {/* Replicate Settings Form */}
+      <form className="glass-panel" onSubmit={handleSaveReplicate} style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px', marginBottom: '24px' }}>
+        <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: '600', fontSize: '1.05rem', margin: 0 }}>Replicate Configuration</h3>
+        
         <div className="form-group">
           <label className="form-label">Replicate API Token</label>
           <input
             type="password"
             className="form-input"
             placeholder="r8_..."
-            value={tempToken}
-            onChange={e => setTempToken(e.target.value)}
+            value={tempReplicateToken}
+            onChange={e => setTempReplicateToken(e.target.value)}
           />
           <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', lineHeight: '1.4' }}>
-            This token is saved 100% locally in your browser's local storage. It is only forwarded securely through Vercel Serverless Functions to make calls to Replicate's API. It is never saved on a server database.
+            Required for specialized tools: video generation, lip sync, background remover, and face restoration. Saved 100% locally in your browser.
           </span>
         </div>
 
         <div style={{ display: 'flex', gap: '12px' }}>
           <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
-            Save Local Token
+            Save Replicate Token
           </button>
           {apiToken && (
-            <button type="button" className="btn btn-secondary" onClick={handleClear} style={{ color: 'var(--color-error)' }}>
+            <button type="button" className="btn btn-secondary" onClick={handleClearReplicate} style={{ color: 'var(--color-error)' }}>
               Clear Token
             </button>
           )}
         </div>
       </form>
 
-      <div className="glass-panel" style={{ padding: '24px', marginTop: '24px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: '600', fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Info size={16} /> How to get an API key:
+      {/* How to get API keys instructions */}
+      <div className="glass-panel" style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+        <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: '600', fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '8px', margin: 0 }}>
+          <Info size={16} /> How to get API keys:
         </h3>
-        <ol style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)', paddingLeft: '16px', lineHeight: '1.6' }}>
-          <li>Go to <a href="https://replicate.com" target="_blank" rel="noreferrer" style={{ color: 'var(--color-primary)', textDecoration: 'none' }}>replicate.com</a> and sign in.</li>
-          <li>Navigate to your Account settings / API Tokens section.</li>
-          <li>Copy your API token (usually starts with <code>r8_</code>).</li>
-          <li>Paste it in the box above and click Save.</li>
-        </ol>
+        
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '0.85rem', lineHeight: '1.6' }}>
+          <div>
+            <strong style={{ color: 'var(--color-primary)' }}>Google Gemini API Key:</strong>
+            <ol style={{ color: 'var(--color-text-muted)', paddingLeft: '16px', margin: '4px 0 0 0' }}>
+              <li>Go to <a href="https://aistudio.google.com" target="_blank" rel="noreferrer" style={{ color: 'var(--color-primary)', textDecoration: 'none' }}>aistudio.google.com</a> and sign in.</li>
+              <li>Click <strong>Get API key</strong> and create a key in a new or existing project.</li>
+              <li>Copy the key (usually starts with <code>AIzaSy</code>) and save it in the Gemini box above.</li>
+            </ol>
+          </div>
+
+          <div style={{ borderTop: '1px solid var(--color-border)', paddingTop: '12px' }}>
+            <strong style={{ color: 'var(--color-primary)' }}>Replicate API Token:</strong>
+            <ol style={{ color: 'var(--color-text-muted)', paddingLeft: '16px', margin: '4px 0 0 0' }}>
+              <li>Go to <a href="https://replicate.com" target="_blank" rel="noreferrer" style={{ color: 'var(--color-primary)', textDecoration: 'none' }}>replicate.com</a> and sign in.</li>
+              <li>Navigate to your Account settings / API Tokens section.</li>
+              <li>Copy your API token (usually starts with <code>r8_</code>) and save it in the Replicate box above.</li>
+            </ol>
+          </div>
+        </div>
       </div>
     </div>
   );

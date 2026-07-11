@@ -1,5 +1,5 @@
 // api/generate.js
-// Serverless function to handle AI generation starts via Replicate
+// Serverless function to handle AI generation starts via Replicate or Gemini
 
 export default async function handler(req, res) {
   // Set CORS headers
@@ -8,7 +8,7 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
   res.setHeader(
     'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, x-replicate-token'
+    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, x-replicate-token, x-gemini-key, x-goog-api-key'
   );
 
   if (req.method === 'OPTIONS') {
@@ -21,27 +21,102 @@ export default async function handler(req, res) {
     return;
   }
 
-  // 1. Get Replicate Token
-  const token = req.headers['x-replicate-token'] || process.env.REPLICATE_API_TOKEN;
-  if (!token) {
-    res.status(401).json({ 
-      error: 'No Replicate API Token found. Please enter your API token in the Settings tab.' 
-    });
-    return;
+  // 1. Get Tokens
+  const replicateToken = req.headers['x-replicate-token'] || process.env.REPLICATE_API_TOKEN;
+  const geminiKey = req.headers['x-gemini-key'] || req.headers['x-goog-api-key'] || process.env.GEMINI_API_KEY;
+
+  // Probe request / token detection
+  const { type, input } = req.body || {};
+  if (!type && !input) {
+    if (replicateToken || geminiKey) {
+      res.status(200).json({
+        status: 'ok',
+        replicateServerKeySet: !!process.env.REPLICATE_API_TOKEN,
+        geminiServerKeySet: !!process.env.GEMINI_API_KEY
+      });
+      return;
+    } else {
+      res.status(401).json({ 
+        error: 'No API Keys configured. Please configure a Replicate API Token or Gemini API Key in the Settings tab.' 
+      });
+      return;
+    }
   }
 
-  const { type, input } = req.body;
   if (!type || !input) {
     res.status(400).json({ error: 'Missing type or input fields' });
     return;
   }
 
+  // Validate token presence based on action type
+  if (type === 'text-to-image') {
+    if (!replicateToken && !geminiKey) {
+      res.status(401).json({ 
+        error: 'No API Keys found. Please enter your Gemini API Key or Replicate API Token in the Settings tab.' 
+      });
+      return;
+    }
+  } else {
+    // All other functions currently rely on Replicate models
+    if (!replicateToken) {
+      res.status(401).json({ 
+        error: `The '${type}' feature requires a Replicate API Token. Please enter it in the Settings tab.` 
+      });
+      return;
+    }
+  }
+
   try {
+    // A. Special Case: Gemini Text to Image (Imagen 3)
+    if (type === 'text-to-image' && geminiKey) {
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${geminiKey}`;
+      
+      const response = await fetch(geminiUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          instances: [
+            {
+              prompt: input.prompt
+            }
+          ],
+          parameters: {
+            sampleCount: 1,
+            aspectRatio: input.aspectRatio || '1:1'
+          }
+        })
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        res.status(response.status).json({ error: data.error?.message || 'Gemini API error' });
+        return;
+      }
+
+      if (!data.predictions || data.predictions.length === 0) {
+        res.status(500).json({ error: 'Gemini returned no generated images' });
+        return;
+      }
+
+      const base64Image = data.predictions[0].bytesBase64Encoded;
+      const mimeType = data.predictions[0].mimeType || 'image/png';
+      const imageUrl = `data:${mimeType};base64,${base64Image}`;
+
+      res.status(200).json({
+        id: `gemini-${Date.now()}`,
+        status: 'succeeded',
+        output: [imageUrl]
+      });
+      return;
+    }
+
+    // B. Replicate Fallback/Normal Pipeline
     let modelOwner = '';
     let modelName = '';
     let modelInput = {};
 
-    // 2. Map frontend requests to Replicate models
     switch (type) {
       case 'text-to-image':
         modelOwner = 'black-forest-labs';
@@ -59,7 +134,7 @@ export default async function handler(req, res) {
         modelOwner = 'cjwbw';
         modelName = 'rembg';
         modelInput = {
-          image: input.image // Base64 data URL or public URL
+          image: input.image
         };
         break;
 
@@ -99,8 +174,8 @@ export default async function handler(req, res) {
         modelOwner = 'yoyo-yanyan';
         modelName = 'wav2lip';
         modelInput = {
-          face: input.image, // Base64 avatar/speaker
-          audio: input.audio, // Base64 audio track
+          face: input.image,
+          audio: input.audio,
           pads: '0 10 0 0',
           smooth: true,
           fps: 25
@@ -109,8 +184,8 @@ export default async function handler(req, res) {
 
       case 'text-to-video':
         // Text-to-video requires generating an image first, then animating it!
-        // We call Flux Schnell inside this function synchronously to keep it clean.
-        const imgUrl = await generateFluxImage(input.prompt, token, input.aspectRatio);
+        // Generate via Gemini or Replicate Flux depending on keys available
+        const imgUrl = await generateStartingImage(input.prompt, replicateToken, geminiKey, input.aspectRatio);
         
         modelOwner = 'stability-ai';
         modelName = 'stable-video-diffusion';
@@ -128,14 +203,14 @@ export default async function handler(req, res) {
         return;
     }
 
-    // 3. Dispatch prediction to Replicate
+    // Dispatch prediction to Replicate
     const replicateUrl = `https://api.replicate.com/v1/models/${modelOwner}/${modelName}/predictions`;
     const response = await fetch(replicateUrl, {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${token}`,
+        'Authorization': `Bearer ${replicateToken}`,
         'Content-Type': 'application/json',
-        'Prefer': 'wait=false' // Start asynchronously
+        'Prefer': 'wait=false'
       },
       body: JSON.stringify({ input: modelInput })
     });
@@ -154,49 +229,79 @@ export default async function handler(req, res) {
   }
 }
 
-// Helper function to generate a fast Flux image synchronously for Text-to-Video starting frames
-async function generateFluxImage(prompt, token, aspectRatio = '16:9') {
-  // Trigger Flux prediction
-  const response = await fetch('https://api.replicate.com/v1/models/black-forest-labs/flux-schnell/predictions', {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${token}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      input: {
-        prompt: prompt,
-        aspect_ratio: aspectRatio,
-        output_format: 'webp',
-        num_inference_steps: 4
+// Helper function to generate a starting frame image synchronously for Text-to-Video
+async function generateStartingImage(prompt, replicateToken, geminiKey, aspectRatio = '16:9') {
+  if (geminiKey) {
+    try {
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${geminiKey}`;
+      const response = await fetch(geminiUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          instances: [{ prompt }],
+          parameters: { sampleCount: 1, aspectRatio }
+        })
+      });
+
+      const data = await response.json();
+      if (response.ok && data.predictions && data.predictions.length > 0) {
+        const base64Image = data.predictions[0].bytesBase64Encoded;
+        const mimeType = data.predictions[0].mimeType || 'image/png';
+        return `data:${mimeType};base64,${base64Image}`;
+      } else {
+        console.warn('Gemini starting image generation failed, falling back to Flux:', data);
       }
-    })
-  });
-
-  let prediction = await response.json();
-  if (!response.ok) {
-    throw new Error(prediction.detail || 'Flux image generation failed');
+    } catch (e) {
+      console.error('Error generating starting image via Gemini, falling back to Flux:', e);
+    }
   }
 
-  // Poll synchronously for up to 10 seconds (Flux Schnell is extremely fast, usually takes 1-2s)
-  const maxAttempts = 6;
-  for (let i = 0; i < maxAttempts; i++) {
-    if (prediction.status === 'succeeded') {
-      const output = prediction.output;
-      return Array.isArray(output) ? output[0] : output;
-    }
-    if (prediction.status === 'failed' || prediction.status === 'canceled') {
-      throw new Error('Flux image generation failed or was canceled');
-    }
-
-    // Wait 1.5 seconds
-    await new Promise(resolve => setTimeout(resolve, 1500));
-
-    const checkRes = await fetch(`https://api.replicate.com/v1/predictions/${prediction.id}`, {
-      headers: { 'Authorization': `Bearer ${token}` }
+  if (replicateToken) {
+    // Trigger Flux prediction
+    const response = await fetch('https://api.replicate.com/v1/models/black-forest-labs/flux-schnell/predictions', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${replicateToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        input: {
+          prompt: prompt,
+          aspect_ratio: aspectRatio === '16:9' ? '16:9' : aspectRatio === '9:16' ? '9:16' : aspectRatio === '1:1' ? '1:1' : '1:1',
+          output_format: 'webp',
+          num_inference_steps: 4
+        }
+      })
     });
-    prediction = await checkRes.json();
+
+    let prediction = await response.json();
+    if (!response.ok) {
+      throw new Error(prediction.detail || 'Flux image generation failed');
+    }
+
+    // Poll synchronously for up to 10 seconds (Flux Schnell is extremely fast, usually takes 1-2s)
+    const maxAttempts = 6;
+    for (let i = 0; i < maxAttempts; i++) {
+      if (prediction.status === 'succeeded') {
+        const output = prediction.output;
+        return Array.isArray(output) ? output[0] : output;
+      }
+      if (prediction.status === 'failed' || prediction.status === 'canceled') {
+        throw new Error('Flux image generation failed or was canceled');
+      }
+
+      // Wait 1.5 seconds
+      await new Promise(resolve => setTimeout(resolve, 1500));
+
+      const checkRes = await fetch(`https://api.replicate.com/v1/predictions/${prediction.id}`, {
+        headers: { 'Authorization': `Bearer ${replicateToken}` }
+      });
+      prediction = await checkRes.json();
+    }
+    throw new Error('Timeout waiting for starting image generation');
   }
 
-  throw new Error('Timeout waiting for starting image generation');
+  throw new Error('No API Keys configured to generate starting frame');
 }
