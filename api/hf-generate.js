@@ -17,9 +17,9 @@ const HF_SPACES = {
     description: 'LTX Video Distilled'
   },
   'image-to-video': {
-    space: 'multimodalart/stable-video-diffusion',
-    api: '/video',
-    description: 'Stable Video Diffusion'
+    space: 'Lightricks/ltx-video-distilled',
+    api: '/text_to_video',
+    description: 'LTX Video Distilled (Img2Vid)'
   },
   'text-to-video-cog': {
     space: 'THUDM/CogVideoX-5B-Space',
@@ -109,11 +109,19 @@ export default async function handler(req, res) {
 
       case 'image-to-video':
         args = [
-          input.image || null,
-          0,
-          true,
-          input.motion || 127,
-          6
+          input.prompt || 'Animate this image', // prompt
+          'worst quality, inconsistent motion, blurry, jittery, distorted', // negative_prompt
+          input.image && (input.image.startsWith('http') || input.image.startsWith('data:')) ? handle_file(input.image) : input.image, // input_image_filepath
+          null,               // input_video_filepath
+          512,                // height_ui
+          704,                // width_ui
+          'image-to-video',   // mode
+          2,                  // duration_ui
+          9,                  // ui_frames_to_use
+          42,                 // seed_ui
+          true,               // randomize_seed
+          3,                  // ui_guidance_scale
+          true                // improve_texture_flag
         ];
         break;
 
