@@ -9,28 +9,9 @@ const CORS_HEADERS = {
     'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, x-hf-token'
 };
 
-// Helper function to upload files directly to a Gradio Space's upload API
-// This is necessary for spaces that expect a raw string path rather than a File component
-async function uploadToGradioSpace(dataUri, spaceId) {
-  const spaceUrl = `https://${spaceId.replace('/', '-')}.hf.space`;
-  const mimeMatch = dataUri.match(/data:(.*?);/);
-  const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
-  const base64Data = dataUri.split(',')[1] || dataUri;
-  const buffer = Buffer.from(base64Data, 'base64');
-  const blob = new Blob([buffer], { type: mimeType });
-  const fd = new FormData();
-  fd.append('files', blob, 'upload.' + (mimeType.split('/')[1] || 'jpg'));
-  
-  const res = await fetch(spaceUrl + '/gradio_api/upload', {
-    method: 'POST',
-    body: fd
-  });
-  const data = await res.json();
-  if (Array.isArray(data) && data.length > 0) {
-    return data[0]; // Returns the remote temp path like /tmp/gradio/...
-  }
-  throw new Error('Upload to space failed: ' + JSON.stringify(data));
-}
+// We no longer need this custom upload function because @gradio/client's handle_file 
+// can automatically handle Blobs and upload them properly!
+// function uploadToGradioSpace(dataUri, spaceId) { ... }
 
 // Map of HuggingFace Space IDs and endpoints for each task type
 const HF_SPACES = {
@@ -61,7 +42,7 @@ const HF_SPACES = {
   },
   'bg-remover': {
     space: 'not-lain/background-removal',
-    api: '/predict',
+    api: '/image',
     description: 'Background Removal'
   },
   'upscale': {
@@ -108,6 +89,20 @@ export default async function handler(req, res) {
     const connectOptions = hfToken ? { hf_token: hfToken } : {};
     const client = await Client.connect(spaceInfo.space, connectOptions);
 
+    // Helper to convert data URI to Blob for handle_file
+    const getFileHandle = (uri) => {
+      if (!uri) return null;
+      if (uri.startsWith('http')) return handle_file(uri);
+      if (uri.startsWith('data:')) {
+        const mimeMatch = uri.match(/data:(.*?);/);
+        const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+        const base64Data = uri.split(',')[1] || uri;
+        const buffer = Buffer.from(base64Data, 'base64');
+        return handle_file(new Blob([buffer], { type: mimeType }));
+      }
+      return uri; // string path or something else
+    };
+
     let args = [];
 
     // Build arguments based on the task type
@@ -131,17 +126,10 @@ export default async function handler(req, res) {
         break;
 
       case 'image-to-video':
-        let uploadedImagePath = input.image;
-        if (input.image && input.image.startsWith('data:')) {
-           uploadedImagePath = await uploadToGradioSpace(input.image, spaceInfo.space);
-        } else if (input.image && input.image.startsWith('http')) {
-           uploadedImagePath = input.image; // Use URL directly
-        }
-
         args = [
           input.prompt || 'Animate this image', // prompt
           'worst quality, inconsistent motion, blurry, jittery, distorted', // negative_prompt
-          uploadedImagePath,  // input_image_filepath
+          getFileHandle(input.image),  // input_image_filepath
 
           null,               // input_video_filepath
           512,                // height_ui
@@ -170,13 +158,13 @@ export default async function handler(req, res) {
         break;
 
       case 'bg-remover':
-        args = [input.image];
+        args = [getFileHandle(input.image)];
         break;
 
       case 'lipsync':
         args = [
-          input.image.startsWith('http') || input.image.startsWith('data:') ? handle_file(input.image) : input.image,
-          input.audio.startsWith('http') || input.audio.startsWith('data:') ? handle_file(input.audio) : input.audio,
+          getFileHandle(input.image),
+          getFileHandle(input.audio),
           'wav2lip', // checkpoint
           0,         // no_smooth (Pad Top)
           10,        // resize_factor (Pad Bottom)
@@ -195,11 +183,11 @@ export default async function handler(req, res) {
         break;
 
       case 'upscale':
-        args = [input.image, 4, 'RealESRGAN_x4plus', 0.5, false];
+        args = [getFileHandle(input.image), 4, 'RealESRGAN_x4plus', 0.5, false];
         break;
 
       case 'restore':
-        args = [input.image, 0.5, true, true];
+        args = [getFileHandle(input.image), 0.5, true, true];
         break;
 
       default:

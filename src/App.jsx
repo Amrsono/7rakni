@@ -1182,11 +1182,24 @@ function ImageToVideoView({
             </div>
           ) : currentOutput ? (
             <div className="split-slider-container">
-              <img 
-                src={currentOutput.src} 
-                alt="Animated Video Output" 
-                className="preview-media motion-zoom-pan" 
-              />
+              {currentOutput.isVideo || currentOutput.src?.match(/\.(mp4|webm|mov)$/i) || currentOutput.src?.startsWith('data:video') ? (
+                <video
+                  src={currentOutput.src}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  controls
+                  className="preview-media"
+                  style={{ width: '100%', height: '100%', objectFit: 'contain', background: '#000' }}
+                />
+              ) : (
+                <img 
+                  src={currentOutput.src} 
+                  alt="Animated Video Output" 
+                  className="preview-media motion-zoom-pan" 
+                />
+              )}
               <div style={{ position: 'absolute', bottom: '16px', right: '16px', display: 'flex', gap: '8px', zIndex: 10 }}>
                 <button className="btn btn-secondary btn-icon" onClick={() => {
                   saveToGallery('Video', currentOutput.prompt, currentOutput.src);
@@ -1266,7 +1279,7 @@ function ImageToVideoControls({
       };
       const onComplete = (videoUrl) => {
         setIsGenerating(false);
-        setCurrentOutput({ src: videoUrl, prompt: 'Animate static reference image' });
+        setCurrentOutput({ src: videoUrl, prompt: 'Animate static reference image', isVideo: true });
         saveToGallery('Video', 'Animate static reference image', videoUrl);
       };
       const onError = (err) => {

@@ -48,7 +48,7 @@ Only dispatch ONE action per response.`;
 // LLM BACKENDS
 // ─────────────────────────────────────────────────────────────────────────────
 
-async function callGemini(history, apiKey, onToken, onDone, onError) {
+async function callGemini(history, apiKey, model, onToken, onDone, onError) {
   if (!apiKey) {
     onError(new Error('No Gemini API key configured. Add one in Settings.'));
     return;
@@ -58,7 +58,7 @@ async function callGemini(history, apiKey, onToken, onDone, onError) {
       role: m.role === 'assistant' ? 'model' : 'user',
       parts: [{ text: m.content }]
     }));
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:streamGenerateContent?alt=sse&key=${apiKey}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${apiKey}`;
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
