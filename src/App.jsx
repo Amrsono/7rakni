@@ -33,6 +33,7 @@ import photoScratched from './assets/photo_scratched.png';
 import photoRestored from './assets/photo_restored.png';
 import videoFrame from './assets/video_frame.png';
 import avatarLipsync from './assets/avatar_lipsync.png';
+import AgentPanel from './components/AgentPanel';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('text-to-video');
@@ -41,6 +42,8 @@ export default function App() {
   const [logs, setLogs] = useState([]);
   const [isGenerating, setIsGenerating] = useState(false);
   const [currentOutput, setCurrentOutput] = useState(null);
+  const [isAgentOpen, setIsAgentOpen] = useState(false);
+
 
   // API Config States
   const [apiToken, setApiToken] = useState(localStorage.getItem('7rakni_api_token') || '');
@@ -292,7 +295,19 @@ export default function App() {
     }
   };
 
+  const handleAgentDispatch = (action) => {
+    if (action.action === 'navigate') {
+      setActiveTab(action.tab);
+    } else if (action.action === 'generate') {
+      setActiveTab(action.tool);
+      setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('7rakni-agent-dispatch', { detail: action }));
+      }, 100);
+    }
+  };
+
   return (
+
     <div className="app-container">
       {/* Sidebar - Desktop only */}
       <Sidebar activeTab={activeTab} setActiveTab={setActiveTab} />
@@ -311,7 +326,23 @@ export default function App() {
             <ApiStatusBadge apiMode={apiMode} setActiveTab={setActiveTab} />
           </div>
           
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            <button 
+              className={`btn btn-secondary btn-icon ${isAgentOpen ? 'active' : ''}`} 
+              onClick={() => setIsAgentOpen(!isAgentOpen)} 
+              title="Ask AI Agent"
+              style={{
+                display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 14px', width: 'auto',
+                background: isAgentOpen ? 'rgba(139,92,246,0.15)' : 'rgba(255,255,255,0.05)',
+                border: isAgentOpen ? '1px solid rgba(139,92,246,0.3)' : '1px solid rgba(255,255,255,0.1)',
+                color: isAgentOpen ? '#a78bfa' : 'rgba(255,255,255,0.7)',
+                borderRadius: '8px', cursor: 'pointer', transition: 'all 0.2s', fontWeight: 600
+              }}
+            >
+              <Brain size={18} />
+              <span className="desktop-only-text" style={{ fontSize: '0.85rem' }}>Ask AI</span>
+            </button>
+
             <button className={`btn btn-secondary btn-icon ${activeTab === 'settings' ? 'active' : ''}`} onClick={() => setActiveTab('settings')} title="Settings">
               <Settings size={20} />
             </button>
@@ -325,6 +356,16 @@ export default function App() {
             </button>
           </div>
         </div>
+
+        {/* Desktop-only media query style helper */}
+        <style>{`
+          @media (max-width: 600px) {
+            .desktop-only-text {
+              display: none !important;
+            }
+          }
+        `}</style>
+
 
         {/* Dynamic Views */}
         {activeTab === 'text-to-video' && (
@@ -530,6 +571,16 @@ export default function App() {
           }
         }
       `}</style>
+
+      {/* AI Agent Panel */}
+      <AgentPanel 
+        isOpen={isAgentOpen}
+        onClose={() => setIsAgentOpen(false)}
+        activeTab={activeTab}
+        currentOutput={currentOutput}
+        geminiKey={geminiKey}
+        onDispatch={handleAgentDispatch}
+      />
     </div>
   );
 }
@@ -902,7 +953,22 @@ function TextToVideoControls({
   const [duration, setDuration] = useState(8);
   const [provider, setProvider] = useState('replicate');
 
+  useEffect(() => {
+    const handler = (e) => {
+      const data = e.detail;
+      if (data.tool === 'text-to-video') {
+        if (data.prompt) setPrompt(data.prompt);
+        if (data.aspectRatio) setAspectRatio(data.aspectRatio);
+        if (data.style) setStyle(data.style);
+        if (data.motion) setMotion(Number(data.motion));
+      }
+    };
+    window.addEventListener('7rakni-agent-dispatch', handler);
+    return () => window.removeEventListener('7rakni-agent-dispatch', handler);
+  }, []);
+
   const PROVIDERS = [
+
     { value: 'replicate', label: '🔴 Replicate API', description: 'Wan 2.1 · Requires paid token' },
     { value: 'hf-cogvideo', label: '🤗 HuggingFace CogVideoX', description: 'Free · May queue' },
     { value: 'hf-svd', label: '🤗 HuggingFace SVD', description: 'Free · Image-guided' },
@@ -1144,7 +1210,19 @@ function ImageToVideoControls({
   const [loopTransition, setLoopTransition] = useState(false);
   const [provider, setProvider] = useState('replicate');
 
+  useEffect(() => {
+    const handler = (e) => {
+      const data = e.detail;
+      if (data.tool === 'image-to-video') {
+        if (data.motion) setMotionStrength(Number(data.motion));
+      }
+    };
+    window.addEventListener('7rakni-agent-dispatch', handler);
+    return () => window.removeEventListener('7rakni-agent-dispatch', handler);
+  }, []);
+
   const PROVIDERS = [
+
     { value: 'replicate', label: '🔴 Replicate API', description: 'Wan I2V · Requires paid token' },
     { value: 'hf-svd', label: '🤗 HuggingFace SVD', description: 'Free · Stable Video Diffusion' },
   ];
@@ -1697,8 +1775,22 @@ function ImageEditorControls({
   const canvasRef = useRef(null);
   const canvasContextRef = useRef(null);
 
+  useEffect(() => {
+    const handler = (e) => {
+      const data = e.detail;
+      if (data.tool === 'image-editor') {
+        if (data.prompt) setPrompt(data.prompt);
+        if (data.style) setStyle(data.style);
+        if (data.aspectRatio) setAspectRatio(data.aspectRatio);
+      }
+    };
+    window.addEventListener('7rakni-agent-dispatch', handler);
+    return () => window.removeEventListener('7rakni-agent-dispatch', handler);
+  }, []);
+
   // Provider options per subMode
   const PROVIDERS = subMode === 'bg-remover'
+
     ? [
         { value: 'replicate', label: '🔴 Replicate API', description: 'Paid · Cloud-based' },
         { value: 'hf', label: '🤗 HuggingFace', description: 'Free · HF Space' },
@@ -2273,7 +2365,23 @@ function LipSyncControls({
   const [audioFile, setAudioFile] = useState(null);
   const [provider, setProvider] = useState('replicate');
 
+  useEffect(() => {
+    const handler = (e) => {
+      const data = e.detail;
+      if (data.tool === 'lip-sync') {
+        if (data.script) {
+          setScript(data.script);
+          setInputType('script');
+        }
+        if (data.voice) setVoice(data.voice);
+      }
+    };
+    window.addEventListener('7rakni-agent-dispatch', handler);
+    return () => window.removeEventListener('7rakni-agent-dispatch', handler);
+  }, []);
+
   const PROVIDERS = [
+
     { value: 'replicate', label: '🔴 Replicate API', description: 'Wav2Lip · Requires paid token' },
     { value: 'hf', label: '🤗 HuggingFace', description: 'Free · Wav2Lip HF Space' },
   ];
