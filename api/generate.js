@@ -182,6 +182,16 @@ export default async function handler(req, res) {
         };
         break;
 
+      case 'tts':
+        modelOwner = 'suno-ai';
+        modelName = 'bark';
+        modelInput = {
+          prompt: input.prompt,
+          text_temp: 0.7,
+          waveform_temp: 0.7
+        };
+        break;
+
       case 'text-to-video':
         // Text-to-video requires generating an image first, then animating it!
         // Generate via Gemini or Replicate Flux depending on keys available

@@ -2423,8 +2423,11 @@ function LipSyncControls({
     if (closeMobileControls) closeMobileControls();
 
     if (apiMode !== 'demo') {
-      if (!audioFile) {
-        return alert('Please upload an audio file. Text-to-speech audio generation is currently under development.');
+      if (inputType === 'audio' && !audioFile) {
+        return alert('Please upload an audio file.');
+      }
+      if (inputType === 'script' && !script.trim()) {
+        return alert('Please enter a script to generate speech.');
       }
       
       setIsGenerating(true);
@@ -2442,27 +2445,59 @@ function LipSyncControls({
         return window.location.origin + '/' + url;
       };
 
-      const inputPayload = { 
-        image: getValidUrl(avatar?.preview || avatarLipsync), 
-        audio: audioFile.preview 
-      };
-      const onComplete = (videoUrl) => {
-        setIsGenerating(false);
-        setCurrentOutput({ src: videoUrl, prompt: `Lip synced speaker using: ${voice}`, isVideo: true });
-        saveToGallery('Lip-Sync', `Lip synced speaker using: ${voice}`, videoUrl, { isVideo: true });
-      };
-      const onError = (err) => {
-        setIsGenerating(false);
-        log(`Error: ${err.message}`);
-        alert(`Live lip sync failed: ${err.message}. Falling back to simulation.`);
-        runFallbackSimulation();
+      const startLipSync = (audioSource) => {
+        const inputPayload = { 
+          image: getValidUrl(avatar?.preview || avatarLipsync), 
+          audio: audioSource 
+        };
+        const onComplete = (videoUrl) => {
+          setIsGenerating(false);
+          setCurrentOutput({ src: videoUrl, prompt: `Lip synced speaker using: ${voice}`, isVideo: true });
+          saveToGallery('Lip-Sync', `Lip synced speaker using: ${voice}`, videoUrl, { isVideo: true });
+        };
+        const onError = (err) => {
+          setIsGenerating(false);
+          log(`Error: ${err.message}`);
+          alert(`Live lip sync failed: ${err.message}. Falling back to simulation.`);
+          runFallbackSimulation();
+        };
+
+        if (provider === 'hf') {
+          log('Connecting to HuggingFace Wav2Lip space...');
+          runHuggingFaceGeneration('lipsync', inputPayload, log, onComplete, onError);
+        } else {
+          runLiveGeneration('lipsync', inputPayload, log, onComplete, onError);
+        }
       };
 
-      if (provider === 'hf') {
-        log('Connecting to HuggingFace Wav2Lip space...');
-        runHuggingFaceGeneration('lipsync', inputPayload, log, onComplete, onError);
+      if (inputType === 'script') {
+        log("Generating Text-to-Speech audio...");
+        let voiceDesc = "A clear and professional voice with a very close recording.";
+        if (voice.includes('Sophia')) voiceDesc = "A female voice with a professional, clear tone and excellent articulation, speaking at a moderate pace with very close recording.";
+        else if (voice.includes('James')) voiceDesc = "A male narrator voice, cinematic and deep, speaking calmly with a slight dramatic pause and close recording.";
+        else if (voice.includes('Aria')) voiceDesc = "A female voice, warm, friendly and conversational, speaking smoothly in a quiet room.";
+        else if (voice.includes('Marcus')) voiceDesc = "A male corporate voice, deep, confident and authoritative, speaking clearly with very close recording.";
+
+        const ttsPayload = { prompt: script, description: voiceDesc };
+        
+        const onTtsComplete = (audioUrl) => {
+          log("TTS audio generated successfully. Starting Lip Sync...");
+          startLipSync(audioUrl);
+        };
+        const onTtsError = (err) => {
+          setIsGenerating(false);
+          log(`TTS Error: ${err.message}`);
+          alert(`Text-to-speech failed: ${err.message}. Falling back to simulation.`);
+          runFallbackSimulation();
+        };
+
+        if (provider === 'hf') {
+          runHuggingFaceGeneration('tts', ttsPayload, log, onTtsComplete, onTtsError);
+        } else {
+          runLiveGeneration('tts', ttsPayload, log, onTtsComplete, onTtsError);
+        }
       } else {
-        runLiveGeneration('lipsync', inputPayload, log, onComplete, onError);
+        startLipSync(audioFile.preview);
       }
     } else {
       runFallbackSimulation();

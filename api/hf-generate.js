@@ -31,6 +31,11 @@ const HF_SPACES = {
     api: '/generate',
     description: 'Wav2Lip Lip Sync'
   },
+  'tts': {
+    space: 'parler-tts/parler_tts_mini',
+    api: '/gen_tts',
+    description: 'Parler TTS'
+  },
   'bg-remover': {
     space: 'not-lain/background-removal',
     api: '/predict',
@@ -130,6 +135,14 @@ export default async function handler(req, res) {
           0,         // pad_top (Pad Left)
           0,         // pad_bottom (Pad Right)
           1          // pad_left (Resize Factor)
+        ];
+        break;
+
+      case 'tts':
+        args = [
+          input.prompt,       // text
+          input.description,  // description
+          false               // use_large
         ];
         break;
 
