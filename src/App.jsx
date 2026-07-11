@@ -23,7 +23,8 @@ import {
   Menu,
   X,
   FileVideo,
-  Info
+  Info,
+  Brain
 } from 'lucide-react';
 
 // Import local assets pre-generated using generate_image
