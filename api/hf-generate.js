@@ -12,9 +12,9 @@ const CORS_HEADERS = {
 // Map of HuggingFace Space IDs and endpoints for each task type
 const HF_SPACES = {
   'text-to-video': {
-    space: 'multimodalart/stable-video-diffusion',
-    api: '/video',
-    description: 'Stable Video Diffusion'
+    space: 'THUDM/CogVideoX-5B-Space',
+    api: '/generate',
+    description: 'CogVideoX 5B'
   },
   'image-to-video': {
     space: 'multimodalart/stable-video-diffusion',
@@ -90,14 +90,14 @@ export default async function handler(req, res) {
     // Build arguments based on the task type
     switch (type) {
       case 'text-to-video':
-        // stable-video-diffusion: requires an image first, pass prompt
-        // This space requires an image input - we'll generate and pass the image URL
         args = [
-          input.image || null,    // image input
-          0,                      // seed
-          true,                   // randomize_seed
-          input.motion || 127,    // motion_bucket_id
-          6                       // fps_id
+          input.prompt,       // prompt
+          null,               // image_input
+          null,               // video_input
+          0.8,                // video_strength
+          -1,                 // seed_value
+          false,              // scale_status
+          false               // rife_status
         ];
         break;
 
@@ -114,10 +114,13 @@ export default async function handler(req, res) {
       case 'text-to-video-cog':
         // CogVideoX text-to-video
         args = [
-          input.prompt,
-          42,    // seed
-          5.0,   // guidance_scale
-          50     // num_inference_steps
+          input.prompt,       // prompt
+          null,               // image_input
+          null,               // video_input
+          0.8,                // video_strength
+          -1,                 // seed_value
+          false,              // scale_status
+          false               // rife_status
         ];
         break;
 

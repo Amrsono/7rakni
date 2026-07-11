@@ -215,13 +215,18 @@ export default async function handler(req, res) {
 
     // Dispatch prediction to Replicate
     const replicateUrl = `https://api.replicate.com/v1/models/${modelOwner}/${modelName}/predictions`;
+    const headers = {
+      'Authorization': `Bearer ${replicateToken}`,
+      'Content-Type': 'application/json'
+    };
+    
+    // We can omit Prefer: wait=false since default is async, or we can use Prefer: wait=1
+    // to give fast models a chance to complete synchronously.
+    headers['Prefer'] = 'wait=1';
+
     const response = await fetch(replicateUrl, {
       method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${replicateToken}`,
-        'Content-Type': 'application/json',
-        'Prefer': 'wait=false'
-      },
+      headers: headers,
       body: JSON.stringify({ input: modelInput })
     });
 
