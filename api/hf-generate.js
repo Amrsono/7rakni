@@ -75,7 +75,7 @@ export default async function handler(req, res) {
 
   try {
     // Dynamically import @gradio/client on the server side
-    const { Client } = await import('@gradio/client');
+    const { Client, handle_file } = await import('@gradio/client');
 
     const connectOptions = hfToken ? { hf_token: hfToken } : {};
     const client = await Client.connect(spaceInfo.space, connectOptions);
@@ -122,8 +122,8 @@ export default async function handler(req, res) {
 
       case 'lipsync':
         args = [
-          input.image,
-          input.audio,
+          input.image.startsWith('http') || input.image.startsWith('data:') ? handle_file(input.image) : input.image,
+          input.audio.startsWith('http') || input.audio.startsWith('data:') ? handle_file(input.audio) : input.audio,
           'wav2lip', // checkpoint
           0,         // no_smooth (Pad Top)
           10,        // resize_factor (Pad Bottom)
@@ -159,6 +159,9 @@ export default async function handler(req, res) {
         outputUrl = first.url;
       } else if (first?.path) {
         outputUrl = `https://huggingface.co/spaces/${spaceInfo.space}/resolve/main/${first.path}`;
+      } else if (first?.video) {
+        if (first.video.url) outputUrl = first.video.url;
+        else if (first.video.path) outputUrl = `https://huggingface.co/spaces/${spaceInfo.space}/resolve/main/${first.video.path}`;
       }
     } else if (typeof data === 'string') {
       outputUrl = data;
