@@ -26,6 +26,11 @@ const HF_SPACES = {
     api: '/generate',
     description: 'CogVideoX 5B'
   },
+  'lipsync': {
+    space: 'manavisrani07/gradio-lipsync-wav2lip',
+    api: '/generate',
+    description: 'Wav2Lip Lip Sync'
+  },
   'bg-remover': {
     space: 'not-lain/background-removal',
     api: '/predict',
@@ -113,6 +118,19 @@ export default async function handler(req, res) {
 
       case 'bg-remover':
         args = [input.image];
+        break;
+
+      case 'lipsync':
+        args = [
+          input.image,
+          input.audio,
+          'wav2lip', // checkpoint
+          0,         // no_smooth (Pad Top)
+          10,        // resize_factor (Pad Bottom)
+          0,         // pad_top (Pad Left)
+          0,         // pad_bottom (Pad Right)
+          1          // pad_left (Resize Factor)
+        ];
         break;
 
       case 'upscale':
