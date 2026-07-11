@@ -9,9 +9,29 @@ const CORS_HEADERS = {
     'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version, x-hf-token'
 };
 
-// We no longer need this custom upload function because @gradio/client's handle_file 
-// can automatically handle Blobs and upload them properly!
-// function uploadToGradioSpace(dataUri, spaceId) { ... }
+// Helper function to upload files directly to a Gradio Space's upload API
+// This is necessary for spaces that expect a raw string path rather than a File component
+async function uploadToGradioSpace(dataUri, spaceId) {
+  const spaceUrl = `https://${spaceId.replace('/', '-')}.hf.space`;
+  const mimeMatch = dataUri.match(/data:(.*?);/);
+  const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+  const base64Data = dataUri.split(',')[1] || dataUri;
+  const buffer = Buffer.from(base64Data, 'base64');
+  const blob = new Blob([buffer], { type: mimeType });
+  const fd = new FormData();
+  fd.append('files', blob, 'upload.' + (mimeType.split('/')[1] || 'jpg'));
+  
+  const res = await fetch(spaceUrl + '/gradio_api/upload', {
+    method: 'POST',
+    body: fd
+  });
+  const data = await res.json();
+  if (Array.isArray(data) && data.length > 0) {
+    // Gradio 3 returned a string path directly. Gradio 4 returns a FileData object.
+    return typeof data[0] === 'string' ? data[0] : (data[0].path || data[0].url || data[0]);
+  }
+  throw new Error('Upload to space failed: ' + JSON.stringify(data));
+}
 
 // Map of HuggingFace Space IDs and endpoints for each task type
 const HF_SPACES = {
@@ -125,24 +145,31 @@ export default async function handler(req, res) {
         ];
         break;
 
-      case 'image-to-video':
+      case 'image-to-video': {
+        let uploadedImagePath = input.image;
+        if (input.image && input.image.startsWith('data:')) {
+           uploadedImagePath = await uploadToGradioSpace(input.image, spaceInfo.space);
+        } else if (input.image && input.image.startsWith('http')) {
+           uploadedImagePath = input.image; // Use URL directly
+        }
+
         args = [
           input.prompt || 'Animate this image', // prompt
           'worst quality, inconsistent motion, blurry, jittery, distorted', // negative_prompt
-          getFileHandle(input.image),  // input_image_filepath
+          uploadedImagePath,  // input_image_filepath
 
           null,               // input_video_filepath
           512,                // height_ui
           704,                // width_ui
           'image-to-video',   // mode
           2,                  // duration_ui
-          9,                  // ui_frames_to_use
           42,                 // seed_ui
           true,               // randomize_seed
           3,                  // ui_guidance_scale
           true                // improve_texture_flag
         ];
         break;
+      }
 
       case 'text-to-video-cog':
         // CogVideoX text-to-video
