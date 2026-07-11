@@ -69,7 +69,7 @@ export default async function handler(req, res) {
   try {
     // A. Special Case: Gemini Text to Image (Gemini 2.0 Flash Image Generation)
     if (type === 'text-to-image' && geminiKey) {
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-preview-image-generation:generateContent?key=${geminiKey}`;
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${geminiKey}`;
       
       const response = await fetch(geminiUrl, {
         method: 'POST',
@@ -234,7 +234,7 @@ export default async function handler(req, res) {
 async function generateStartingImage(prompt, replicateToken, geminiKey, aspectRatio = '16:9') {
   if (geminiKey) {
     try {
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-preview-image-generation:generateContent?key=${geminiKey}`;
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${geminiKey}`;
       const response = await fetch(geminiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
