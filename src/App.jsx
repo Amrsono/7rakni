@@ -2240,11 +2240,17 @@ function LipSyncView({
 
   // Audio Visualizer animation
   useEffect(() => {
+    const videoElement = document.getElementById('lipsync-video');
     if (isPlaying) {
+      if (videoElement) {
+        videoElement.currentTime = 0;
+        videoElement.play().catch(e => console.log('Video play error:', e));
+      }
       audioVisualizerIntervalRef.current = setInterval(() => {
         setVisualizerBars(new Array(15).fill(0).map(() => Math.floor(Math.random() * 24) + 4));
       }, 100);
     } else {
+      if (videoElement) videoElement.pause();
       clearInterval(audioVisualizerIntervalRef.current);
       setVisualizerBars(new Array(15).fill(2));
     }
@@ -2286,12 +2292,23 @@ function LipSyncView({
           ) : currentOutput ? (
             <div className="split-slider-container" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
               <div style={{ position: 'relative', width: '280px', height: '280px', borderRadius: '50%', overflow: 'hidden', border: '3px solid var(--color-accent)' }}>
-                <img 
-                  src={currentOutput.src} 
-                  alt="Speaking Avatar" 
-                  className={`preview-media ${isPlaying ? 'motion-zoom-pan' : ''}`} 
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                />
+                {currentOutput.isVideo || currentOutput.src?.match(/\.(mp4|webm|mov|ogg)$/i) || currentOutput.src?.startsWith('data:video') ? (
+                  <video 
+                    id="lipsync-video"
+                    src={currentOutput.src} 
+                    className={`preview-media ${isPlaying ? 'motion-zoom-pan' : ''}`} 
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    playsInline
+                    loop
+                  />
+                ) : (
+                  <img 
+                    src={currentOutput.src} 
+                    alt="Speaking Avatar" 
+                    className={`preview-media ${isPlaying ? 'motion-zoom-pan' : ''}`} 
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                )}
                 
                 {isPlaying && (
                   <div style={{ position: 'absolute', bottom: '20px', left: '50%', transform: 'translateX(-50%)', background: 'rgba(0,0,0,0.6)', padding: '6px 12px', borderRadius: '20px', display: 'flex', gap: '3px', alignItems: 'flex-end', height: '36px' }}>
@@ -2421,8 +2438,8 @@ function LipSyncControls({
       };
       const onComplete = (videoUrl) => {
         setIsGenerating(false);
-        setCurrentOutput({ src: videoUrl, prompt: `Lip synced speaker using: ${voice}` });
-        saveToGallery('Lip-Sync', `Lip synced speaker using: ${voice}`, videoUrl);
+        setCurrentOutput({ src: videoUrl, prompt: `Lip synced speaker using: ${voice}`, isVideo: true });
+        saveToGallery('Lip-Sync', `Lip synced speaker using: ${voice}`, videoUrl, { isVideo: true });
       };
       const onError = (err) => {
         setIsGenerating(false);
