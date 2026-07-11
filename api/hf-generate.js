@@ -100,7 +100,7 @@ export default async function handler(req, res) {
           'text-to-video',    // mode
           2,                  // duration_ui
           9,                  // ui_frames_to_use
-          -1,                 // seed_ui
+          42,                 // seed_ui (must be >= 0)
           true,               // randomize_seed
           3,                  // ui_guidance_scale
           true                // improve_texture_flag
