@@ -13,12 +13,12 @@ const CORS_HEADERS = {
 const HF_SPACES = {
   'text-to-video': {
     space: 'multimodalart/stable-video-diffusion',
-    api: '/predict',
+    api: '/video',
     description: 'Stable Video Diffusion'
   },
   'image-to-video': {
     space: 'multimodalart/stable-video-diffusion',
-    api: '/predict',
+    api: '/video',
     description: 'Stable Video Diffusion'
   },
   'text-to-video-cog': {
@@ -84,16 +84,20 @@ export default async function handler(req, res) {
         // This space requires an image input - we'll generate and pass the image URL
         args = [
           input.image || null,    // image input
+          0,                      // seed
+          true,                   // randomize_seed
           input.motion || 127,    // motion_bucket_id
-          0                       // noise_aug_strength (seed)
+          6                       // fps_id
         ];
         break;
 
       case 'image-to-video':
         args = [
           input.image || null,
-          input.motion || 80,
-          0
+          0,
+          true,
+          input.motion || 127,
+          6
         ];
         break;
 
