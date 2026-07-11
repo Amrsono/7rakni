@@ -903,11 +903,24 @@ function TextToVideoView({
             </div>
           ) : currentOutput ? (
             <div className="split-slider-container">
-              <img 
-                src={currentOutput.src} 
-                alt="Generated Video Output" 
-                className="preview-media motion-zoom-pan" 
-              />
+              {currentOutput.isVideo ? (
+                <video
+                  src={currentOutput.src}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  controls
+                  className="preview-media"
+                  style={{ width: '100%', height: '100%', objectFit: 'contain', background: '#000' }}
+                />
+              ) : (
+                <img 
+                  src={currentOutput.src} 
+                  alt="Generated Video Output" 
+                  className="preview-media motion-zoom-pan" 
+                />
+              )}
               <div style={{ position: 'absolute', bottom: '16px', right: '16px', display: 'flex', gap: '8px', zIndex: 10 }}>
                 <button className="btn btn-secondary btn-icon" onClick={() => {
                   saveToGallery('Video', currentOutput.prompt, currentOutput.src, { aspect: currentOutput.aspect, style: currentOutput.style });
@@ -987,8 +1000,12 @@ function TextToVideoControls({
       };
       const onComplete = (videoUrl) => {
         setIsGenerating(false);
-        setCurrentOutput({ src: videoUrl, prompt, aspect: aspectRatio, style });
-        saveToGallery('Video', prompt, videoUrl, { aspect: aspectRatio, style });
+        // Proxy HuggingFace temp URLs to avoid CORS blocks in browser
+        const proxied = videoUrl.startsWith('https://') && videoUrl.includes('.hf.space')
+          ? `/api/proxy-video?url=${encodeURIComponent(videoUrl)}`
+          : videoUrl;
+        setCurrentOutput({ src: proxied, prompt, aspect: aspectRatio, style, isVideo: true });
+        saveToGallery('Video', prompt, proxied, { aspect: aspectRatio, style });
       };
       const onError = (err) => {
         setIsGenerating(false);
