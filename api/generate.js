@@ -67,25 +67,16 @@ export default async function handler(req, res) {
   }
 
   try {
-    // A. Special Case: Gemini Text to Image (Imagen 3)
+    // A. Special Case: Gemini Text to Image (Gemini 2.0 Flash Image Generation)
     if (type === 'text-to-image' && geminiKey) {
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-001:predict?key=${geminiKey}`;
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-preview-image-generation:generateContent?key=${geminiKey}`;
       
       const response = await fetch(geminiUrl, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          instances: [
-            {
-              prompt: input.prompt
-            }
-          ],
-          parameters: {
-            sampleCount: 1,
-            aspectRatio: input.aspectRatio || '1:1'
-          }
+          contents: [{ parts: [{ text: input.prompt }] }],
+          generationConfig: { responseModalities: ['TEXT', 'IMAGE'] }
         })
       });
 
@@ -95,20 +86,15 @@ export default async function handler(req, res) {
         return;
       }
 
-      if (!data.predictions || data.predictions.length === 0) {
+      const parts = data.candidates?.[0]?.content?.parts || [];
+      const imagePart = parts.find(p => p.inlineData);
+      if (!imagePart) {
         res.status(500).json({ error: 'Gemini returned no generated images' });
         return;
       }
 
-      const base64Image = data.predictions[0].bytesBase64Encoded;
-      const mimeType = data.predictions[0].mimeType || 'image/png';
-      const imageUrl = `data:${mimeType};base64,${base64Image}`;
-
-      res.status(200).json({
-        id: `gemini-${Date.now()}`,
-        status: 'succeeded',
-        output: [imageUrl]
-      });
+      const imageUrl = `data:${imagePart.inlineData.mimeType};base64,${imagePart.inlineData.data}`;
+      res.status(200).json({ id: `gemini-${Date.now()}`, status: 'succeeded', output: [imageUrl] });
       return;
     }
 
@@ -248,26 +234,25 @@ export default async function handler(req, res) {
 async function generateStartingImage(prompt, replicateToken, geminiKey, aspectRatio = '16:9') {
   if (geminiKey) {
     try {
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-001:predict?key=${geminiKey}`;
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash-preview-image-generation:generateContent?key=${geminiKey}`;
       const response = await fetch(geminiUrl, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          instances: [{ prompt }],
-          parameters: { sampleCount: 1, aspectRatio }
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseModalities: ['TEXT', 'IMAGE'] }
         })
       });
 
       const data = await response.json();
-      if (response.ok && data.predictions && data.predictions.length > 0) {
-        const base64Image = data.predictions[0].bytesBase64Encoded;
-        const mimeType = data.predictions[0].mimeType || 'image/png';
-        return `data:${mimeType};base64,${base64Image}`;
-      } else {
-        console.warn('Gemini starting image generation failed, falling back to Flux:', data);
+      if (response.ok) {
+        const parts = data.candidates?.[0]?.content?.parts || [];
+        const imagePart = parts.find(p => p.inlineData);
+        if (imagePart) {
+          return `data:${imagePart.inlineData.mimeType};base64,${imagePart.inlineData.data}`;
+        }
       }
+      console.warn('Gemini starting image generation failed, falling back to Flux:', data);
     } catch (e) {
       console.error('Error generating starting image via Gemini, falling back to Flux:', e);
     }
