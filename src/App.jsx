@@ -969,10 +969,8 @@ function TextToVideoControls({
   }, []);
 
   const PROVIDERS = [
-
     { value: 'replicate', label: '🔴 Replicate API', description: 'Wan 2.1 · Requires paid token' },
-    { value: 'hf-cogvideo', label: '🤗 HuggingFace CogVideoX', description: 'Free · May queue' },
-    { value: 'hf-svd', label: '🤗 HuggingFace SVD', description: 'Free · Image-guided' },
+    { value: 'hf-nava', label: '🤗 HuggingFace (Free)', description: 'NAVA · Fast · No token needed' },
   ];
 
   const handleGenerate = (e) => {
@@ -1001,11 +999,9 @@ function TextToVideoControls({
 
       if (provider === 'replicate') {
         runLiveGeneration('text-to-video', { prompt, aspectRatio, motion }, log, onComplete, onError);
-      } else if (provider === 'hf-cogvideo') {
-        runHuggingFaceGeneration('text-to-video-cog', { prompt }, log, onComplete, onError);
-      } else if (provider === 'hf-svd') {
-        log('Note: SVD is image-guided. Generating a base frame first...');
-        runHuggingFaceGeneration('text-to-video', { prompt, motion }, log, onComplete, onError);
+      } else if (provider === 'hf-nava' || provider === 'hf-cogvideo' || provider === 'hf-svd') {
+        // All free HuggingFace providers now route through NAVA (fast, text-to-video, no GPU limit issues)
+        runHuggingFaceGeneration('text-to-video', { prompt }, log, onComplete, onError);
       }
     } else {
       runFallbackSimulation();

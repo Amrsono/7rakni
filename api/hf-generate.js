@@ -168,22 +168,27 @@ export default async function handler(req, res) {
     const data = result?.data;
     let outputUrl = null;
 
-    if (Array.isArray(data)) {
-      const first = data[0];
-      if (typeof first === 'string') {
-        outputUrl = first;
-      } else if (first?.url) {
-        outputUrl = first.url;
-      } else if (first?.path) {
-        outputUrl = `https://huggingface.co/spaces/${spaceInfo.space}/resolve/main/${first.path}`;
-      } else if (first?.video) {
-        if (first.video.url) outputUrl = first.video.url;
-        else if (first.video.path) outputUrl = `https://huggingface.co/spaces/${spaceInfo.space}/resolve/main/${first.video.path}`;
+    const resolveGradioUrl = (item, space) => {
+      if (!item) return null;
+      if (typeof item === 'string') {
+        // Plain filepath or URL
+        if (item.startsWith('http')) return item;
+        // Server-local path — build the HF space file URL
+        return `https://${space.replace('/', '-').toLowerCase()}.hf.space/file=${item}`;
       }
-    } else if (typeof data === 'string') {
-      outputUrl = data;
-    } else if (data?.url) {
-      outputUrl = data.url;
+      if (item?.url) return item.url;
+      if (item?.path) {
+        if (item.path.startsWith('http')) return item.path;
+        return `https://${space.replace('/', '-').toLowerCase()}.hf.space/file=${item.path}`;
+      }
+      if (item?.video) return resolveGradioUrl(item.video, space);
+      return null;
+    };
+
+    if (Array.isArray(data)) {
+      outputUrl = resolveGradioUrl(data[0], spaceInfo.space);
+    } else {
+      outputUrl = resolveGradioUrl(data, spaceInfo.space);
     }
 
     if (!outputUrl) {
