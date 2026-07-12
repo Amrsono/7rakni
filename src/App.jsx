@@ -581,6 +581,7 @@ export default function App() {
             comfyUrl={comfyUrl} setComfyUrl={setComfyUrl}
             ollamaUrl={ollamaUrl} setOllamaUrl={setOllamaUrl}
             localTtsUrl={localTtsUrl} setLocalTtsUrl={setLocalTtsUrl}
+            localLipSyncUrl={localLipSyncUrl} setLocalLipSyncUrl={setLocalLipSyncUrl}
           />
         )}
       </main>
@@ -2886,7 +2887,8 @@ function GalleryView({ gallery, setGallery }) {
 function SettingsPanel({ 
   apiToken, setApiToken, geminiKey, setGeminiKey, hfToken, setHfToken, 
   isServerReplicateSet, isServerGeminiSet, isServerHfSet, apiMode,
-  comfyUrl, setComfyUrl, ollamaUrl, setOllamaUrl, localTtsUrl, setLocalTtsUrl
+  comfyUrl, setComfyUrl, ollamaUrl, setOllamaUrl, localTtsUrl, setLocalTtsUrl,
+  localLipSyncUrl, setLocalLipSyncUrl
 }) {
   const [tempReplicateToken, setTempReplicateToken] = useState(apiToken);
   const [tempGeminiKey, setTempGeminiKey] = useState(geminiKey);
