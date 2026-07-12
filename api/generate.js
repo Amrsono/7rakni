@@ -144,17 +144,26 @@ export default async function handler(req, res) {
         };
         break;
 
-      case 'image-to-video':
+      case 'image-to-video': {
+        let uploadedImagePath = input.image;
+        if (input.image && input.image.startsWith('data:')) {
+          uploadedImagePath = await uploadToGradioSpace(input.image, 'Lightricks/ltx-video-distilled');
+          if (!uploadedImagePath.startsWith('http')) {
+            uploadedImagePath = `https://lightricks-ltx-video-distilled.hf.space/file=${uploadedImagePath}`;
+          }
+        }
+
         modelOwner = 'stability-ai';
         modelName = 'stable-video-diffusion';
         modelInput = {
-          input_image: input.image,
+          input_image: uploadedImagePath,
           video_length: '14_frames_with_svd',
           sizing: 'keep_input_size',
           motion_bucket_id: input.motion || 127,
           fps: 6
         };
         break;
+      }
 
       case 'lipsync':
         modelOwner = 'yoyo-yanyan';
@@ -231,6 +240,29 @@ export default async function handler(req, res) {
     console.error('Generation handler error:', error);
     res.status(500).json({ error: error.message || 'Internal Server Error' });
   }
+}
+
+// Helper function to upload files directly to a Gradio Space's upload API
+// This is necessary for spaces that expect a raw string path rather than a File component
+async function uploadToGradioSpace(dataUri, spaceId) {
+  const spaceUrl = `https://${spaceId.replace('/', '-')}.hf.space`;
+  const mimeMatch = dataUri.match(/data:(.*?);/);
+  const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+  const base64Data = dataUri.split(',')[1] || dataUri;
+  const buffer = Buffer.from(base64Data, 'base64');
+  const blob = new Blob([buffer], { type: mimeType });
+  const fd = new FormData();
+  fd.append('files', blob, 'upload.' + (mimeType.split('/')[1] || 'jpg'));
+  
+  const res = await fetch(spaceUrl + '/gradio_api/upload', {
+    method: 'POST',
+    body: fd
+  });
+  const data = await res.json();
+  if (Array.isArray(data) && data.length > 0) {
+    return typeof data[0] === 'string' ? data[0] : (data[0].path || data[0].url || data[0]);
+  }
+  throw new Error('Upload to space failed: ' + JSON.stringify(data));
 }
 
 // Helper function to generate a starting frame image synchronously for Text-to-Video

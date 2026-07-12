@@ -36,6 +36,22 @@ import videoFrame from './assets/video_frame.png';
 import avatarLipsync from './assets/avatar_lipsync.png';
 import AgentPanel from './components/AgentPanel';
 
+// Compress a base64 data URI to max 1024px wide, JPEG quality 0.8, to avoid Vercel's 4.5MB body limit
+const compressImageDataUri = (dataUri, maxDim = 1024, quality = 0.8) => new Promise((resolve, reject) => {
+  const img = new window.Image();
+  img.onload = () => {
+    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.width * scale);
+    canvas.height = Math.round(img.height * scale);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    resolve(canvas.toDataURL('image/jpeg', quality));
+  };
+  img.onerror = reject;
+  img.src = dataUri;
+});
+
 export default function App() {
   const [activeTab, setActiveTab] = useState('text-to-video');
   const [gallery, setGallery] = useState([]);
@@ -178,22 +194,6 @@ export default function App() {
   };
 
   // HuggingFace Gradio generation handler
-  // Compress a base64 data URI to max 1024px wide, JPEG quality 0.8, to avoid Vercel's 4.5MB body limit
-  const compressImageDataUri = (dataUri, maxDim = 1024, quality = 0.8) => new Promise((resolve, reject) => {
-    const img = new window.Image();
-    img.onload = () => {
-      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(img.width * scale);
-      canvas.height = Math.round(img.height * scale);
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL('image/jpeg', quality));
-    };
-    img.onerror = reject;
-    img.src = dataUri;
-  });
-
   const runHuggingFaceGeneration = async (type, input, onProgressLog, onComplete, onError) => {
     const localHfToken = localStorage.getItem('7rakni_hf_token') || '';
     try {
@@ -1251,6 +1251,7 @@ function ImageToVideoControls({
   apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating
 }) {
   const [sourceImage, setSourceImage] = useState(null);
+  const [prompt, setPrompt] = useState('');
   const [keyframes, setKeyframes] = useState([]);
   const [motionStrength, setMotionStrength] = useState(50);
   const [loopTransition, setLoopTransition] = useState(false);
@@ -1260,6 +1261,7 @@ function ImageToVideoControls({
     const handler = (e) => {
       const data = e.detail;
       if (data.tool === 'image-to-video') {
+        if (data.prompt) setPrompt(data.prompt);
         if (data.motion) setMotionStrength(Number(data.motion));
       }
     };
@@ -1298,8 +1300,8 @@ function ImageToVideoControls({
       };
       const onComplete = (videoUrl) => {
         setIsGenerating(false);
-        setCurrentOutput({ src: videoUrl, prompt: 'Animate static reference image', isVideo: true });
-        saveToGallery('Video', 'Animate static reference image', videoUrl);
+        setCurrentOutput({ src: videoUrl, prompt: prompt || 'Animate static reference image', isVideo: true });
+        saveToGallery('Video', prompt || 'Animate static reference image', videoUrl);
       };
       const onError = (err) => {
         setIsGenerating(false);
@@ -1308,15 +1310,14 @@ function ImageToVideoControls({
         runFallbackSimulation();
       };
 
-      if (provider === 'replicate') {
-        runLiveGeneration('image-to-video', { image: sourceImage.preview, motion: motionStrength }, log, onComplete, onError);
-      } else {
-        // Compress image before sending to avoid Vercel 4.5MB body limit
-        log('Compressing image for upload...');
-        compressImageDataUri(sourceImage.preview).then(compressed => {
-          runHuggingFaceGeneration('image-to-video', { image: compressed, motion: motionStrength }, log, onComplete, onError);
-        }).catch(onError);
-      }
+      log('Compressing image for upload...');
+      compressImageDataUri(sourceImage.preview).then(compressed => {
+        if (provider === 'replicate') {
+          runLiveGeneration('image-to-video', { image: compressed, motion: motionStrength, prompt }, log, onComplete, onError);
+        } else {
+          runHuggingFaceGeneration('image-to-video', { image: compressed, motion: motionStrength, prompt }, log, onComplete, onError);
+        }
+      }).catch(onError);
     } else {
       runFallbackSimulation();
     }
@@ -1333,7 +1334,7 @@ function ImageToVideoControls({
       "Compiling video sequences..."
     ];
     triggerLogSequence(steps, () => {
-      setCurrentOutput({ src: sourceImage.preview, prompt: `Animated static source asset with motion strength ${motionStrength}%` });
+      setCurrentOutput({ src: sourceImage.preview, prompt: prompt || `Animated static source asset with motion strength ${motionStrength}%` });
     });
   };
 
@@ -1352,6 +1353,16 @@ function ImageToVideoControls({
             <option key={p.value} value={p.value}>{p.label} — {p.description}</option>
           ))}
         </select>
+      </div>
+
+      <div className="form-group">
+        <label className="form-label">Prompt Structure</label>
+        <textarea
+          className="form-textarea"
+          placeholder="Detail subject, background, camera maneuvers, and styles..."
+          value={prompt}
+          onChange={e => setPrompt(e.target.value)}
+        />
       </div>
 
       <div className="form-group">

@@ -266,8 +266,22 @@ export default async function handler(req, res) {
 
   } catch (error) {
     console.error('HuggingFace generation error:', error);
-    return res.status(500).json({
-      error: error?.message || 'HuggingFace generation failed. The space may be sleeping or at capacity. Try again in a moment.'
-    });
+    let errMsg = 'HuggingFace generation failed. The space may be sleeping or at capacity. Try again in a moment.';
+    if (error) {
+      if (typeof error === 'string') {
+        errMsg = error;
+      } else if (error.message) {
+        errMsg = error.message;
+      } else if (error.title) {
+        errMsg = error.title;
+      } else {
+        try {
+          errMsg = JSON.stringify(error);
+        } catch (_) {
+          errMsg = String(error);
+        }
+      }
+    }
+    return res.status(500).json({ error: errMsg });
   }
 }
