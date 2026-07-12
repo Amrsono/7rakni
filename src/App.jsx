@@ -3082,7 +3082,7 @@ function SettingsPanel({
               <h4 style={{ margin: '0 0 10px 0', color: 'white', fontSize: '0.9rem' }}>How to connect your Local Ollama to 7rakni</h4>
               <p style={{ marginBottom: '12px' }}>Because 7rakni runs on the web, your browser will block it from talking to your local Ollama instance for security (CORS). You must explicitly tell Ollama to allow it.</p>
               
-              <strong style={{ color: '#a78bfa' }}>🪟 Windows Setup</strong>
+              <strong style={{ color: '#a78bfa' }}>&#x1F5A5; Windows Setup</strong>
               <ol style={{ paddingLeft: '20px', margin: '4px 0 12px 0' }}>
                 <li>Quit the Ollama app from your system tray (bottom right).</li>
                 <li>Open <b>PowerShell</b>.</li>

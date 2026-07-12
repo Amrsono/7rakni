@@ -571,7 +571,7 @@ export default function AgentPanel({ isOpen, onClose, activeTab, currentOutput, 
                 <strong style={{ display: 'block', marginBottom: '6px', color: 'white', fontSize: '0.78rem' }}>🔌 How to connect Ollama to 7rakni (via ngrok)</strong>
                 <p style={{ marginBottom: '10px', color: 'rgba(255,255,255,0.55)', fontSize: '0.69rem' }}>ngrok creates a secure HTTPS tunnel from the web to your local Ollama — free and takes ~2 minutes.</p>
 
-                <strong style={{ display: 'block', color: '#60a5fa', marginBottom: '4px' }}>🪟 Windows</strong>
+                <strong style={{ display: 'block', color: '#60a5fa', marginBottom: '4px' }}>&#x1F5A5; Windows</strong>
                 <ol style={{ paddingLeft: '16px', margin: '0 0 12px 0', display: 'flex', flexDirection: 'column', gap: '5px' }}>
                   <li>Quit Ollama from the <b>system tray</b> (bottom-right).</li>
                   <li>Open <b>PowerShell</b> and run:<br/>
