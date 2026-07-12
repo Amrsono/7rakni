@@ -2899,6 +2899,8 @@ function SettingsPanel({
   const [tempLocalTtsUrl, setTempLocalTtsUrl] = useState(localTtsUrl);
   const [tempLocalLipSyncUrl, setTempLocalLipSyncUrl] = useState(localLipSyncUrl);
 
+  const [showOllamaHelp, setShowOllamaHelp] = useState(false);
+
   const handleSaveLocalConfig = (e) => {
     e.preventDefault();
     localStorage.setItem('7rakni_comfy_url', tempComfyUrl.trim());
@@ -3054,7 +3056,7 @@ function SettingsPanel({
         </div>
 
         <div className="form-group">
-          <label className="form-label">Ollama Address (Prompt Enhancement)</label>
+          <label className="form-label">Ollama Address (Agent & Prompt Enhancement)</label>
           <input
             type="text"
             className="form-input"
@@ -3062,9 +3064,41 @@ function SettingsPanel({
             value={tempOllamaUrl}
             onChange={e => setTempOllamaUrl(e.target.value)}
           />
-          <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', lineHeight: '1.4' }}>
-            The local address of your Ollama instance. Ensure it is started with `OLLAMA_ORIGINS="*" ollama serve`.
-          </span>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '4px' }}>
+            <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', lineHeight: '1.4' }}>
+              The local address of your Ollama instance. Ensure it is started with `OLLAMA_ORIGINS="*" ollama serve`.
+            </span>
+            <button 
+              type="button"
+              onClick={() => setShowOllamaHelp(!showOllamaHelp)}
+              style={{ background: 'rgba(139,92,246,0.15)', border: '1px solid rgba(139,92,246,0.3)', borderRadius: '6px', color: '#c4b5fd', padding: '4px 8px', fontSize: '0.7rem', cursor: 'pointer', flexShrink: 0, marginLeft: '10px' }}
+            >
+              {showOllamaHelp ? 'Hide Setup Help' : 'Ollama Setup Help'}
+            </button>
+          </div>
+          
+          {showOllamaHelp && (
+            <div style={{ marginTop: '12px', padding: '16px', borderRadius: '8px', background: 'rgba(0,0,0,0.2)', border: '1px solid rgba(255,255,255,0.05)', fontSize: '0.8rem', color: 'rgba(255,255,255,0.8)', lineHeight: 1.6 }}>
+              <h4 style={{ margin: '0 0 10px 0', color: 'white', fontSize: '0.9rem' }}>How to connect your Local Ollama to 7rakni</h4>
+              <p style={{ marginBottom: '12px' }}>Because 7rakni runs on the web, your browser will block it from talking to your local Ollama instance for security (CORS). You must explicitly tell Ollama to allow it.</p>
+              
+              <strong style={{ color: '#a78bfa' }}>🪟 Windows Setup</strong>
+              <ol style={{ paddingLeft: '20px', margin: '4px 0 12px 0' }}>
+                <li>Quit the Ollama app from your system tray (bottom right).</li>
+                <li>Open <b>PowerShell</b>.</li>
+                <li>Run: <code>$env:OLLAMA_ORIGINS="*"; ollama serve</code></li>
+                <li>Keep that window open! In a new PowerShell window, run: <code>ollama run llama3.2</code> to download the AI brain.</li>
+              </ol>
+
+              <strong style={{ color: '#a78bfa' }}>🍎 Mac / Linux Setup</strong>
+              <ol style={{ paddingLeft: '20px', margin: '4px 0 0 0' }}>
+                <li>Quit the Ollama app from the top menu bar.</li>
+                <li>Open the <b>Terminal</b> app.</li>
+                <li>Run: <code>OLLAMA_ORIGINS="*" ollama serve</code></li>
+                <li>Keep that window open! In a new Terminal window, run: <code>ollama run llama3.2</code> to download the AI brain.</li>
+              </ol>
+            </div>
+          )}
         </div>
 
         <div className="form-group">
