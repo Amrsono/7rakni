@@ -487,27 +487,20 @@ export default function AgentPanel({ isOpen, onClose, activeTab, currentOutput, 
           </div>
 
           {/* Backend Selector */}
-          <div style={{ display: 'flex', gap: '8px' }}>
-            {[
-              { id: 'gemini', label: '☁️ Gemini', sub: 'Fast & Free' },
-              { id: 'ollama', label: '🏠 Ollama', sub: 'Local Server' },
-              { id: 'webllm', label: '🧠 WebLLM', sub: 'In-Browser' },
-            ].map(b => (
-              <button
-                key={b.id}
-                onClick={() => setBackend(b.id)}
-                style={{
-                  flex: 1, padding: '8px 4px', borderRadius: '8px', cursor: 'pointer',
-                  border: backend === b.id ? '1px solid rgba(139,92,246,0.6)' : '1px solid rgba(255,255,255,0.08)',
-                  background: backend === b.id ? 'rgba(139,92,246,0.15)' : 'rgba(255,255,255,0.04)',
-                  color: backend === b.id ? '#a78bfa' : 'rgba(255,255,255,0.5)',
-                  transition: 'all 0.2s', textAlign: 'center'
-                }}
-              >
-                <div style={{ fontSize: '0.75rem', fontWeight: 600 }}>{b.label}</div>
-                <div style={{ fontSize: '0.6rem', opacity: 0.7, marginTop: '1px' }}>{b.sub}</div>
-              </button>
-            ))}
+          <div style={{ marginTop: '10px' }}>
+            <select
+              value={backend}
+              onChange={e => setBackend(e.target.value)}
+              style={{
+                width: '100%', padding: '8px 10px', borderRadius: '8px', fontSize: '0.85rem',
+                background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)',
+                color: 'rgba(255,255,255,0.9)', cursor: 'pointer', fontWeight: 600
+              }}
+            >
+              <option value="gemini">☁️ Gemini API (Remote)</option>
+              <option value="ollama">🏠 Ollama (Local Server)</option>
+              <option value="webllm">🧠 WebLLM (In-Browser Local)</option>
+            </select>
           </div>
 
           {/* Model selectors */}

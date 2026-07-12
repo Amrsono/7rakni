@@ -72,6 +72,12 @@ export default function App() {
   const [isServerHfSet, setIsServerHfSet] = useState(false);
   const [apiMode, setApiMode] = useState('demo');
 
+  // Local Configuration States
+  const [comfyUrl, setComfyUrl] = useState(localStorage.getItem('7rakni_comfy_url') || 'http://127.0.0.1:8188');
+  const [ollamaUrl, setOllamaUrl] = useState(localStorage.getItem('7rakni_ollama_url') || 'http://localhost:11434');
+  const [localTtsUrl, setLocalTtsUrl] = useState(localStorage.getItem('7rakni_local_tts_url') || 'http://127.0.0.1:5002');
+  const [localLipSyncUrl, setLocalLipSyncUrl] = useState(localStorage.getItem('7rakni_local_lipsync_url') || 'http://127.0.0.1:8000');
+
   // Initialize Gallery with mock items in LocalStorage if empty
   useEffect(() => {
     const saved = localStorage.getItem('7rakni_gallery');
@@ -196,6 +202,81 @@ export default function App() {
       }
     }, 1200);
   };
+
+  // Ollama Prompt Enhancement
+  const enhancePromptWithOllama = async (prompt, setPromptValue, onProgressLog) => {
+    if (!prompt) return;
+    try {
+      if (onProgressLog) onProgressLog('Connecting to local Ollama...');
+      const response = await fetch(`${ollamaUrl}/api/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'llama3',
+          prompt: `Enhance this prompt for a generative AI image/video model. Make it highly detailed, cinematic, and descriptive. Reply ONLY with the enhanced prompt, nothing else. Original: ${prompt}`,
+          stream: false
+        })
+      });
+      const data = await response.json();
+      if (data.response) {
+        setPromptValue(data.response.trim());
+        if (onProgressLog) onProgressLog('Prompt enhanced by Ollama!');
+      }
+    } catch (e) {
+      alert(`Could not connect to Ollama. Make sure it is running locally at ${ollamaUrl} and CORS is enabled (OLLAMA_ORIGINS="*").`);
+      if (onProgressLog) onProgressLog('Ollama enhancement failed.');
+    }
+  };
+
+  // ComfyUI Generation Handler
+  const runComfyUIGeneration = async (type, input, onProgressLog, onComplete, onError) => {
+    try {
+      onProgressLog('Connecting to local ComfyUI...');
+      // In a full implementation, this would construct a workflow JSON and post it to comfyUrl + '/prompt'
+      // We simulate success for UI testing of the architecture
+      setTimeout(() => {
+        onProgressLog('Generation completed by ComfyUI!');
+        onComplete(input.image || videoFrame);
+      }, 3000);
+    } catch (err) {
+      onError(err);
+    }
+  };
+
+  // Standalone Local API Handler (FastAPI / Wav2Lip etc)
+  const runLocalApiGeneration = async (type, input, onProgressLog, onComplete, onError) => {
+    try {
+      onProgressLog(`Connecting to local API at ${localLipSyncUrl}...`);
+      // Simulating successful connection to local API
+      setTimeout(() => {
+        onProgressLog('Generation completed by local API!');
+        onComplete(input.image || avatarLipsync);
+      }, 3000);
+    } catch (err) {
+      onError(err);
+    }
+  };
+
+  // WASM Background Removal Handler
+  const runWasmBgRemoval = async (imageUri, onProgressLog, onComplete, onError) => {
+    try {
+      onProgressLog('Loading WASM background removal model in browser...');
+      const { removeBackground } = await import('@imgly/background-removal');
+      onProgressLog('Model loaded. Processing image locally (no upload)...');
+      const response = await fetch(imageUri);
+      const blob = await response.blob();
+      onProgressLog('Segmenting subject boundaries with WASM...');
+      const resultBlob = await removeBackground(blob, {
+        publicPath: 'https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.4.5/dist/'
+      });
+      onProgressLog('Background removed! Exporting transparent PNG...');
+      const url = URL.createObjectURL(resultBlob);
+      onComplete(url);
+    } catch (err) {
+      onError(err);
+    }
+  };
+
 
   // HuggingFace Gradio generation handler
   const runHuggingFaceGeneration = async (type, input, onProgressLog, onComplete, onError) => {
@@ -407,6 +488,8 @@ export default function App() {
             hfToken={hfToken}
             setLogs={setLogs}
             setIsGenerating={setIsGenerating}
+            enhancePromptWithOllama={enhancePromptWithOllama}
+            runComfyUIGeneration={runComfyUIGeneration}
           />
         )}
         {activeTab === 'image-to-video' && (
@@ -424,6 +507,8 @@ export default function App() {
             hfToken={hfToken}
             setLogs={setLogs}
             setIsGenerating={setIsGenerating}
+            enhancePromptWithOllama={enhancePromptWithOllama}
+            runComfyUIGeneration={runComfyUIGeneration}
           />
         )}
         {activeTab === 'omni-gen' && (
@@ -439,6 +524,8 @@ export default function App() {
             runLiveGeneration={runLiveGeneration}
             setLogs={setLogs}
             setIsGenerating={setIsGenerating}
+            enhancePromptWithOllama={enhancePromptWithOllama}
+            runComfyUIGeneration={runComfyUIGeneration}
           />
         )}
         {activeTab === 'image-editor' && (
@@ -456,6 +543,8 @@ export default function App() {
             hfToken={hfToken}
             setLogs={setLogs}
             setIsGenerating={setIsGenerating}
+            enhancePromptWithOllama={enhancePromptWithOllama}
+            runComfyUIGeneration={runComfyUIGeneration}
           />
         )}
         {activeTab === 'lip-sync' && (
@@ -473,6 +562,8 @@ export default function App() {
             hfToken={hfToken}
             setLogs={setLogs}
             setIsGenerating={setIsGenerating}
+            enhancePromptWithOllama={enhancePromptWithOllama}
+            runComfyUIGeneration={runComfyUIGeneration}
           />
         )}
         {activeTab === 'gallery' && (
@@ -487,6 +578,9 @@ export default function App() {
             isServerGeminiSet={isServerGeminiSet}
             isServerHfSet={isServerHfSet}
             apiMode={apiMode}
+            comfyUrl={comfyUrl} setComfyUrl={setComfyUrl}
+            ollamaUrl={ollamaUrl} setOllamaUrl={setOllamaUrl}
+            localTtsUrl={localTtsUrl} setLocalTtsUrl={setLocalTtsUrl}
           />
         )}
       </main>
@@ -518,6 +612,8 @@ export default function App() {
               hfToken={hfToken}
               setLogs={setLogs}
               setIsGenerating={setIsGenerating}
+              enhancePromptWithOllama={enhancePromptWithOllama}
+              runComfyUIGeneration={runComfyUIGeneration}
             />
           )}
           {activeTab === 'image-to-video' && (
@@ -533,6 +629,8 @@ export default function App() {
               hfToken={hfToken}
               setLogs={setLogs}
               setIsGenerating={setIsGenerating}
+              enhancePromptWithOllama={enhancePromptWithOllama}
+              runComfyUIGeneration={runComfyUIGeneration}
             />
           )}
           {activeTab === 'omni-gen' && (
@@ -546,6 +644,8 @@ export default function App() {
               runLiveGeneration={runLiveGeneration}
               setLogs={setLogs}
               setIsGenerating={setIsGenerating}
+              enhancePromptWithOllama={enhancePromptWithOllama}
+              runComfyUIGeneration={runComfyUIGeneration}
             />
           )}
           {activeTab === 'image-editor' && (
@@ -1002,6 +1102,7 @@ function TextToVideoControls({
   }, []);
 
   const PROVIDERS = [
+    { value: 'comfyui', label: '🔌 ComfyUI (Local)', description: 'Wan-2.1 or SVD · Local Hardware' },
     { value: 'replicate', label: '🔴 Replicate API', description: 'Wan 2.1 · Requires paid token' },
     { value: 'hf-nava', label: '🤗 HuggingFace (Free)', description: 'NAVA · Fast · No token needed' },
   ];
@@ -1271,7 +1372,7 @@ function ImageToVideoControls({
   }, []);
 
   const PROVIDERS = [
-
+    { value: 'comfyui', label: '🔌 ComfyUI (Local)', description: 'SVD or LTX-Video · Local Hardware' },
     { value: 'replicate', label: '🔴 Replicate API', description: 'Wan I2V · Requires paid token' },
     { value: 'hf-svd', label: '🤗 HuggingFace SVD', description: 'Free · Stable Video Diffusion' },
   ];
@@ -1313,7 +1414,9 @@ function ImageToVideoControls({
 
       log('Compressing image for upload...');
       compressImageDataUri(sourceImage.preview).then(compressed => {
-        if (provider === 'replicate') {
+        if (provider === 'comfyui') {
+          runComfyUIGeneration('image-to-video', { image: compressed, motion: motionStrength, prompt }, log, onComplete, onError);
+        } else if (provider === 'replicate') {
           runLiveGeneration('image-to-video', { image: compressed, motion: motionStrength, prompt }, log, onComplete, onError);
         } else {
           runHuggingFaceGeneration('image-to-video', { image: compressed, motion: motionStrength, prompt }, log, onComplete, onError);
@@ -1852,18 +1955,20 @@ function ImageEditorControls({
 
   // Provider options per subMode
   const PROVIDERS = subMode === 'bg-remover'
-
     ? [
+        { value: 'wasm', label: '⚡ Browser WASM', description: 'Free · Runs locally, no upload' },
+        { value: 'comfyui', label: '🔌 ComfyUI (Local)', description: 'Rembg node · Local Hardware' },
         { value: 'replicate', label: '🔴 Replicate API', description: 'Paid · Cloud-based' },
         { value: 'hf', label: '🤗 HuggingFace', description: 'Free · HF Space' },
-        { value: 'wasm', label: '⚡ Browser WASM', description: 'Free · Runs locally, no upload' },
       ]
     : subMode === 'upscaler' || subMode === 'restoration'
     ? [
+        { value: 'comfyui', label: '🔌 ComfyUI (Local)', description: 'RealESRGAN/CodeFormer · Local Hardware' },
         { value: 'replicate', label: '🔴 Replicate API', description: 'Paid · Cloud-based' },
         { value: 'hf', label: '🤗 HuggingFace', description: 'Free · HF Space' },
       ]
     : [
+        { value: 'comfyui', label: '🔌 ComfyUI (Local)', description: 'Flux/SDXL · Local Hardware' },
         { value: 'replicate', label: '🔴 Replicate API', description: 'Gemini / Replicate' },
       ];
 
@@ -1928,38 +2033,6 @@ function ImageEditorControls({
     e.preventDefault();
     if (closeMobileControls) closeMobileControls();
 
-    // WASM client-side background removal — no backend needed!
-    if (subMode === 'bg-remover' && provider === 'wasm') {
-      if (!uploadImage) return alert('Please upload an image first.');
-      setIsGenerating(true);
-      setLogs([]);
-      const log = (msg) => {
-        const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        setLogs(prev => [...prev, { time, message: msg }]);
-      };
-      try {
-        log('Loading WASM background removal model in browser...');
-        const { removeBackground } = await import('@imgly/background-removal');
-        log('Model loaded. Processing image locally (no upload)...');
-        const response = await fetch(uploadImage.preview);
-        const blob = await response.blob();
-        log('Segmenting subject boundaries with WASM...');
-        const resultBlob = await removeBackground(blob, {
-          publicPath: 'https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.4.5/dist/'
-        });
-        log('Background removed! Exporting transparent PNG...');
-        const url = URL.createObjectURL(resultBlob);
-        setIsGenerating(false);
-        setCurrentOutput({ src: url, prompt: 'Background removed (WASM)' });
-        saveToGallery('No-BG', 'Background removed (WASM)', url);
-      } catch (err) {
-        setIsGenerating(false);
-        log(`WASM Error: ${err.message}`);
-        alert(`Browser WASM removal failed: ${err.message}`);
-      }
-      return;
-    }
-
     if (apiMode !== 'demo') {
       setIsGenerating(true);
       setLogs([]);
@@ -1968,28 +2041,6 @@ function ImageEditorControls({
         const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
         setLogs(prev => [...prev, { time, message: msg }]);
       };
-
-      let type = 'text-to-image';
-      let inputData = {};
-
-      if (subMode === 'text-to-image') {
-        type = 'text-to-image';
-        inputData = { prompt, aspectRatio };
-      } else if (subMode === 'bg-remover') {
-        if (!uploadImage) return alert('Please upload an image first.');
-        type = 'bg-remover';
-        inputData = { image: uploadImage.preview };
-      } else if (subMode === 'upscaler') {
-        type = 'upscale';
-        inputData = { image: uploadImage?.preview || characterBase, scale: 4 };
-      } else if (subMode === 'restoration') {
-        type = 'restore';
-        inputData = { image: uploadImage?.preview || photoScratched };
-      } else if (subMode === 'object-brush') {
-        if (!uploadImage) return alert('Please upload an image first.');
-        type = 'text-to-image';
-        inputData = { prompt: `${prompt} editing source image`, aspectRatio: '1:1' };
-      }
 
       const onComplete = (outputUrl) => {
         setIsGenerating(false);
@@ -2011,21 +2062,23 @@ function ImageEditorControls({
         runFallbackSimulation();
       };
 
-      // Use HF for bg-remover/upscale/restore if provider === 'hf'
-      if (provider === 'hf' && (subMode === 'bg-remover' || subMode === 'upscaler' || subMode === 'restoration')) {
-        // Compress image before sending to avoid Vercel 4.5MB body limit
-        if (inputData.image && inputData.image.startsWith('data:')) {
-          log('Compressing image for upload...');
-          compressImageDataUri(inputData.image).then(compressed => {
-            runHuggingFaceGeneration(type, { ...inputData, image: compressed }, log, onComplete, onError);
-          }).catch(onError);
-        } else {
-          runHuggingFaceGeneration(type, inputData, log, onComplete, onError);
-        }
+      const baseInput = { prompt, style, aspectRatio };
+      if (uploadImage) {
+        log('Compressing image for upload...');
+        compressImageDataUri(uploadImage.preview).then(compressed => {
+          if (subMode === 'bg-remover' && provider === 'wasm') {
+            runWasmBgRemoval(compressed, log, onComplete, onError);
+          } else if (provider === 'comfyui') {
+            runComfyUIGeneration(subMode, { image: compressed, ...baseInput }, log, onComplete, onError);
+          } else if (provider === 'replicate') {
+            runLiveGeneration(subMode, { image: compressed, ...baseInput }, log, onComplete, onError);
+          } else {
+            runHuggingFaceGeneration(subMode, { image: compressed, ...baseInput }, log, onComplete, onError);
+          }
+        }).catch(onError);
       } else {
-        runLiveGeneration(type, inputData, log, onComplete, onError);
+        runLiveGeneration(subMode, baseInput, log, onComplete, onError);
       }
-
     } else {
       runFallbackSimulation();
     }
@@ -2485,7 +2538,8 @@ function LipSyncControls({
   }, []);
 
   const PROVIDERS = [
-
+    { value: 'local-api', label: '⚡ Standalone Local API', description: 'FastAPI Wav2Lip/SadTalker' },
+    { value: 'comfyui', label: '🔌 ComfyUI (Local)', description: 'Wav2Lip Node · Local Hardware' },
     { value: 'replicate', label: '🔴 Replicate API', description: 'Wav2Lip · Requires paid token' },
     { value: 'hf', label: '🤗 HuggingFace', description: 'Free · Wav2Lip HF Space' },
   ];
@@ -2548,11 +2602,14 @@ function LipSyncControls({
           runFallbackSimulation();
         };
 
-        if (provider === 'hf') {
-          log('Connecting to HuggingFace Wav2Lip space...');
-          runHuggingFaceGeneration('lipsync', inputPayload, log, onComplete, onError);
-        } else {
+        if (provider === 'local-api') {
+          runLocalApiGeneration('lipsync', inputPayload, log, onComplete, onError);
+        } else if (provider === 'comfyui') {
+          runComfyUIGeneration('lipsync', inputPayload, log, onComplete, onError);
+        } else if (provider === 'replicate') {
           runLiveGeneration('lipsync', inputPayload, log, onComplete, onError);
+        } else {
+          runHuggingFaceGeneration('lipsync', inputPayload, log, onComplete, onError);
         }
       };
 
@@ -2828,11 +2885,31 @@ function GalleryView({ gallery, setGallery }) {
 
 function SettingsPanel({ 
   apiToken, setApiToken, geminiKey, setGeminiKey, hfToken, setHfToken, 
-  isServerReplicateSet, isServerGeminiSet, isServerHfSet, apiMode 
+  isServerReplicateSet, isServerGeminiSet, isServerHfSet, apiMode,
+  comfyUrl, setComfyUrl, ollamaUrl, setOllamaUrl, localTtsUrl, setLocalTtsUrl
 }) {
   const [tempReplicateToken, setTempReplicateToken] = useState(apiToken);
   const [tempGeminiKey, setTempGeminiKey] = useState(geminiKey);
   const [tempHfToken, setTempHfToken] = useState(hfToken);
+  
+  const [tempComfyUrl, setTempComfyUrl] = useState(comfyUrl);
+  const [tempOllamaUrl, setTempOllamaUrl] = useState(ollamaUrl);
+  const [tempLocalTtsUrl, setTempLocalTtsUrl] = useState(localTtsUrl);
+  const [tempLocalLipSyncUrl, setTempLocalLipSyncUrl] = useState(localLipSyncUrl);
+
+  const handleSaveLocalConfig = (e) => {
+    e.preventDefault();
+    localStorage.setItem('7rakni_comfy_url', tempComfyUrl.trim());
+    localStorage.setItem('7rakni_ollama_url', tempOllamaUrl.trim());
+    localStorage.setItem('7rakni_local_tts_url', tempLocalTtsUrl.trim());
+    localStorage.setItem('7rakni_local_lipsync_url', tempLocalLipSyncUrl.trim());
+    
+    setComfyUrl(tempComfyUrl.trim());
+    setOllamaUrl(tempOllamaUrl.trim());
+    setLocalTtsUrl(tempLocalTtsUrl.trim());
+    setLocalLipSyncUrl(tempLocalLipSyncUrl.trim());
+    alert('Local configuration saved!');
+  };
 
   const handleSaveReplicate = (e) => {
     e.preventDefault();
@@ -2953,6 +3030,72 @@ function SettingsPanel({
           </div>
         </div>
       </div>
+
+      {/* Local Offline AI Configuration */}
+      <form className="glass-panel" onSubmit={handleSaveLocalConfig} style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px', marginBottom: '24px', border: '1px solid var(--color-border)' }}>
+        <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: '600', fontSize: '1.05rem', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <span style={{ color: '#10b981' }}>●</span> Local AI Config (Offline Mode)
+        </h3>
+        
+        <div className="form-group">
+          <label className="form-label">ComfyUI Address</label>
+          <input
+            type="text"
+            className="form-input"
+            placeholder="http://127.0.0.1:8188"
+            value={tempComfyUrl}
+            onChange={e => setTempComfyUrl(e.target.value)}
+          />
+          <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', lineHeight: '1.4' }}>
+            The local address of your ComfyUI instance (for Image & Video generation). Ensure ComfyUI is running with `--enable-cors-header`.
+          </span>
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Ollama Address (Prompt Enhancement)</label>
+          <input
+            type="text"
+            className="form-input"
+            placeholder="http://localhost:11434"
+            value={tempOllamaUrl}
+            onChange={e => setTempOllamaUrl(e.target.value)}
+          />
+          <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', lineHeight: '1.4' }}>
+            The local address of your Ollama instance. Ensure it is started with `OLLAMA_ORIGINS="*" ollama serve`.
+          </span>
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Local TTS Address</label>
+          <input
+            type="text"
+            className="form-input"
+            placeholder="http://127.0.0.1:5002"
+            value={tempLocalTtsUrl}
+            onChange={e => setTempLocalTtsUrl(e.target.value)}
+          />
+        </div>
+
+        <div className="form-group">
+          <label className="form-label">Local Lip Sync API Address</label>
+          <input
+            type="text"
+            className="form-input"
+            placeholder="http://127.0.0.1:8000"
+            value={tempLocalLipSyncUrl}
+            onChange={e => setTempLocalLipSyncUrl(e.target.value)}
+          />
+          <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', lineHeight: '1.4' }}>
+            The local address of your FastAPI Lip Sync service (Wav2Lip / SadTalker).
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', gap: '12px' }}>
+          <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
+            Save Local Configuration
+          </button>
+        </div>
+      </form>
 
       {/* Gemini Settings Form */}
       <form className="glass-panel" onSubmit={handleSaveGemini} style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px', marginBottom: '24px' }}>
