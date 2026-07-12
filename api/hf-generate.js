@@ -136,7 +136,7 @@ export default async function handler(req, res) {
           512,                // height_ui
           704,                // width_ui
           'text-to-video',    // mode
-          2,                  // duration_ui
+          Math.min(8.5, input.duration || 8), // duration_ui (coped to Space max of 8.5s)
           9,                  // ui_frames_to_use
           42,                 // seed_ui (must be >= 0)
           true,               // randomize_seed
@@ -163,6 +163,7 @@ export default async function handler(req, res) {
           704,                // width_ui
           'image-to-video',   // mode
           2,                  // duration_ui
+          9,                  // ui_frames_to_use (fixed shifted args)
           42,                 // seed_ui
           true,               // randomize_seed
           3,                  // ui_guidance_scale

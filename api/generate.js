@@ -178,21 +178,24 @@ export default async function handler(req, res) {
         };
         break;
 
-      case 'text-to-video':
-        // Text-to-video requires generating an image first, then animating it!
-        // Generate via Gemini or Replicate Flux depending on keys available
-        const imgUrl = await generateStartingImage(input.prompt, replicateToken, geminiKey, input.aspectRatio);
-        
-        modelOwner = 'stability-ai';
-        modelName = 'stable-video-diffusion';
+      case 'text-to-video': {
+        const duration = input.duration || 8;
+        // Wan 2.1 frame count formula: 16fps * duration + 1, capped at 161 (10s)
+        const frames = Math.min(161, 16 * duration + 1);
+
+        modelOwner = 'wan-video';
+        modelName = 'wan-2.1-1.3b';
         modelInput = {
-          input_image: imgUrl,
-          video_length: '14_frames_with_svd',
-          sizing: 'keep_input_size',
-          motion_bucket_id: input.motion || 127,
-          fps: 6
+          prompt: input.prompt,
+          frame_num: frames,
+          resolution: '480p',
+          aspect_ratio: (input.aspectRatio === '16:9' || input.aspectRatio === '9:16' || input.aspectRatio === '1:1') ? input.aspectRatio : '16:9',
+          sample_shift: 8,
+          sample_steps: 30,
+          sample_guide_scale: 6
         };
         break;
+      }
 
       default:
         res.status(400).json({ error: `Unsupported generation type: ${type}` });

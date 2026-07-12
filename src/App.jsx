@@ -1034,10 +1034,10 @@ function TextToVideoControls({
       };
 
       if (provider === 'replicate') {
-        runLiveGeneration('text-to-video', { prompt, aspectRatio, motion }, log, onComplete, onError);
+        runLiveGeneration('text-to-video', { prompt, aspectRatio, motion, duration }, log, onComplete, onError);
       } else if (provider === 'hf-nava' || provider === 'hf-cogvideo' || provider === 'hf-svd') {
         // All free HuggingFace providers now route through NAVA (fast, text-to-video, no GPU limit issues)
-        runHuggingFaceGeneration('text-to-video', { prompt }, log, onComplete, onError);
+        runHuggingFaceGeneration('text-to-video', { prompt, duration }, log, onComplete, onError);
       }
     } else {
       runFallbackSimulation();
@@ -2001,7 +2001,15 @@ function ImageEditorControls({
 
       // Use HF for bg-remover/upscale/restore if provider === 'hf'
       if (provider === 'hf' && (subMode === 'bg-remover' || subMode === 'upscaler' || subMode === 'restoration')) {
-        runHuggingFaceGeneration(type, inputData, log, onComplete, onError);
+        // Compress image before sending to avoid Vercel 4.5MB body limit
+        if (inputData.image && inputData.image.startsWith('data:')) {
+          log('Compressing image for upload...');
+          compressImageDataUri(inputData.image).then(compressed => {
+            runHuggingFaceGeneration(type, { ...inputData, image: compressed }, log, onComplete, onError);
+          }).catch(onError);
+        } else {
+          runHuggingFaceGeneration(type, inputData, log, onComplete, onError);
+        }
       } else {
         runLiveGeneration(type, inputData, log, onComplete, onError);
       }
