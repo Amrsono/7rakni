@@ -212,6 +212,7 @@ export default function AgentPanel({ isOpen, onClose, activeTab, currentOutput, 
 
   // ── Ollama state ───────────────────────────────────────────────────────────
   const [ollamaWarning, setOllamaWarning] = useState(false);
+  const [showOllamaHelp, setShowOllamaHelp] = useState(false);
 
   // ── Chat state ─────────────────────────────────────────────────────────────
   const [messages, setMessages] = useState([
@@ -539,17 +540,48 @@ export default function AgentPanel({ isOpen, onClose, activeTab, currentOutput, 
           )}
         </div>
 
-        {/* ── Ollama Warning ── */}
-        {backend === 'ollama' && ollamaWarning && (
+        {/* ── Ollama Warning & Setup Help ── */}
+        {backend === 'ollama' && ollamaModels.length === 0 && (
           <div style={{
             margin: '12px 16px 0', padding: '12px 14px', borderRadius: '10px',
             background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.3)',
-            display: 'flex', gap: '10px', alignItems: 'flex-start', flexShrink: 0
+            display: 'flex', flexDirection: 'column', gap: '10px', flexShrink: 0
           }}>
-            <AlertTriangle size={16} style={{ color: '#f59e0b', flexShrink: 0, marginTop: '1px' }} />
-            <div style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.7)', lineHeight: 1.5 }}>
-              <strong style={{ color: '#f59e0b' }}>Ollama requires local access.</strong> This feature only works when running the app locally (<code>npm run dev</code>). Ollama must be installed and running on your machine.
+            <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+              <AlertTriangle size={16} style={{ color: '#f59e0b', flexShrink: 0, marginTop: '1px' }} />
+              <div style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.7)', lineHeight: 1.5 }}>
+                <strong style={{ color: '#f59e0b' }}>Ollama is not connected.</strong> You must run Ollama on your PC with CORS configured to use it here.
+                <button 
+                  onClick={() => setShowOllamaHelp(!showOllamaHelp)}
+                  style={{ display: 'block', marginTop: '6px', padding: '4px 8px', background: 'rgba(245,158,11,0.2)', border: 'none', borderRadius: '4px', color: '#f59e0b', cursor: 'pointer', fontSize: '0.7rem', fontWeight: 600 }}
+                >
+                  {showOllamaHelp ? 'Hide Setup Instructions' : 'Show Setup Instructions'}
+                </button>
+              </div>
             </div>
+
+            {showOllamaHelp && (
+              <div style={{ marginTop: '4px', paddingTop: '10px', borderTop: '1px solid rgba(245,158,11,0.2)', fontSize: '0.72rem', color: 'rgba(255,255,255,0.8)', lineHeight: 1.5 }}>
+                <strong style={{ display: 'block', marginBottom: '8px', color: 'white' }}>How to setup Ollama for 7rakni web app:</strong>
+                <p style={{ marginBottom: '6px' }}>By default, Ollama blocks websites from connecting. You must allow this website by setting the <code>OLLAMA_ORIGINS</code> environment variable.</p>
+
+                <strong style={{ display: 'block', marginTop: '10px', color: '#a78bfa' }}>🪟 Windows Setup</strong>
+                <ol style={{ paddingLeft: '16px', margin: '4px 0 8px 0' }}>
+                  <li>Quit the Ollama app from your system tray (bottom right).</li>
+                  <li>Open <b>PowerShell</b>.</li>
+                  <li>Run: <code>$env:OLLAMA_ORIGINS="*"; ollama serve</code></li>
+                  <li>Keep that window open! Open another PowerShell and run: <code>ollama run llama3.2</code> to download the model.</li>
+                </ol>
+
+                <strong style={{ display: 'block', marginTop: '10px', color: '#a78bfa' }}>🍎 Mac Setup</strong>
+                <ol style={{ paddingLeft: '16px', margin: '4px 0 0 0' }}>
+                  <li>Quit the Ollama app from the top menu bar.</li>
+                  <li>Open the <b>Terminal</b> app.</li>
+                  <li>Run: <code>OLLAMA_ORIGINS="*" ollama serve</code></li>
+                  <li>Keep that window open! Open another Terminal and run: <code>ollama run llama3.2</code> to download the model.</li>
+                </ol>
+              </div>
+            )}
           </div>
         )}
 
