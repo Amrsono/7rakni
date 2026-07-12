@@ -556,41 +556,67 @@ export default function AgentPanel({ isOpen, onClose, activeTab, currentOutput, 
             <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
               <AlertTriangle size={16} style={{ color: '#f59e0b', flexShrink: 0, marginTop: '1px' }} />
               <div style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.7)', lineHeight: 1.5 }}>
-                <strong style={{ color: '#f59e0b' }}>Ollama is not connected.</strong> You must run Ollama on your PC with CORS configured to use it here.
-                <button 
+                <strong style={{ color: '#f59e0b' }}>Ollama is not connected.</strong> Because 7rakni runs on HTTPS, your browser blocks direct connections to local servers. You need <b>ngrok</b> — a free tool that creates a secure tunnel to your local Ollama.
+                <button
                   onClick={() => setShowOllamaHelp(!showOllamaHelp)}
                   style={{ display: 'block', marginTop: '6px', padding: '4px 8px', background: 'rgba(245,158,11,0.2)', border: 'none', borderRadius: '4px', color: '#f59e0b', cursor: 'pointer', fontSize: '0.7rem', fontWeight: 600 }}
                 >
-                  {showOllamaHelp ? 'Hide Setup Instructions' : 'Show Setup Instructions'}
+                  {showOllamaHelp ? '▲ Hide Instructions' : '▼ Show Step-by-Step Setup'}
                 </button>
               </div>
             </div>
 
             {showOllamaHelp && (
-              <div style={{ marginTop: '4px', paddingTop: '10px', borderTop: '1px solid rgba(245,158,11,0.2)', fontSize: '0.72rem', color: 'rgba(255,255,255,0.8)', lineHeight: 1.5 }}>
-                <strong style={{ display: 'block', marginBottom: '8px', color: 'white' }}>How to setup Ollama for 7rakni web app:</strong>
-                <p style={{ marginBottom: '6px' }}>This app runs on HTTPS. Browsers block HTTPS pages from talking to local HTTP servers. You need <b>ngrok</b> to create a secure tunnel.</p>
+              <div style={{ paddingTop: '10px', borderTop: '1px solid rgba(245,158,11,0.2)', fontSize: '0.71rem', color: 'rgba(255,255,255,0.85)', lineHeight: 1.7 }}>
+                <strong style={{ display: 'block', marginBottom: '6px', color: 'white', fontSize: '0.78rem' }}>🔌 How to connect Ollama to 7rakni (via ngrok)</strong>
+                <p style={{ marginBottom: '10px', color: 'rgba(255,255,255,0.55)', fontSize: '0.69rem' }}>ngrok creates a secure HTTPS tunnel from the web to your local Ollama — free and takes ~2 minutes.</p>
 
-                <strong style={{ display: 'block', marginTop: '10px', color: '#a78bfa' }}>🪟 Windows Setup</strong>
-                <ol style={{ paddingLeft: '16px', margin: '4px 0 8px 0' }}>
-                  <li>Quit Ollama from the system tray (bottom right).</li>
-                  <li>Open <b>PowerShell</b> and run: <code>$env:OLLAMA_ORIGINS="*"; ollama serve</code></li>
-                  <li>Open a 2nd PowerShell, run: <code>ollama run llama3.2</code></li>
-                  <li>Install ngrok: <a href="https://ngrok.com/download" target="_blank" rel="noreferrer" style={{color:'#f59e0b'}}>ngrok.com/download</a></li>
-                  <li>In a 3rd PowerShell run: <code>ngrok http 11434</code></li>
-                  <li>Copy the <b>https://</b> URL ngrok gives you (e.g. <code>https://abc123.ngrok-free.app</code>)</li>
-                  <li>Go to <b>Admin Settings</b> → paste that URL into the <b>Ollama Address</b> field and Save.</li>
+                <strong style={{ display: 'block', color: '#60a5fa', marginBottom: '4px' }}>🪟 Windows</strong>
+                <ol style={{ paddingLeft: '16px', margin: '0 0 12px 0', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                  <li>Quit Ollama from the <b>system tray</b> (bottom-right).</li>
+                  <li>Open <b>PowerShell</b> and run:<br/>
+                    <code style={{background:'rgba(0,0,0,0.35)',padding:'3px 7px',borderRadius:'4px',display:'block',marginTop:'3px',wordBreak:'break-all'}}>$env:OLLAMA_ORIGINS="*"; ollama serve</code>
+                  </li>
+                  <li>Open a <b>2nd PowerShell</b> and run:<br/>
+                    <code style={{background:'rgba(0,0,0,0.35)',padding:'3px 7px',borderRadius:'4px',display:'block',marginTop:'3px'}}>ollama run llama3.2</code>
+                  </li>
+                  <li>Install ngrok — open a <b>3rd PowerShell</b> and run:<br/>
+                    <code style={{background:'rgba(0,0,0,0.35)',padding:'3px 7px',borderRadius:'4px',display:'block',marginTop:'3px'}}>winget install ngrok</code>
+                    <span style={{color:'rgba(255,255,255,0.45)',fontSize:'0.67rem'}}> Or download from <a href="https://ngrok.com/download" target="_blank" rel="noreferrer" style={{color:'#f59e0b'}}>ngrok.com/download</a></span>
+                  </li>
+                  <li>Sign up free at <a href="https://dashboard.ngrok.com/signup" target="_blank" rel="noreferrer" style={{color:'#f59e0b'}}>dashboard.ngrok.com</a>, then copy your <b>Auth Token</b>.</li>
+                  <li>In PowerShell, run:<br/>
+                    <code style={{background:'rgba(0,0,0,0.35)',padding:'3px 7px',borderRadius:'4px',display:'block',marginTop:'3px',wordBreak:'break-all'}}>ngrok config add-authtoken YOUR_TOKEN_HERE</code>
+                  </li>
+                  <li>Start the tunnel:<br/>
+                    <code style={{background:'rgba(0,0,0,0.35)',padding:'3px 7px',borderRadius:'4px',display:'block',marginTop:'3px'}}>ngrok http 11434</code>
+                  </li>
+                  <li>Copy the <b style={{color:'#34d399'}}>https://</b> URL shown (e.g. <code>https://abc123.ngrok-free.app</code>)</li>
+                  <li>Go to <b>Admin Settings (⚙️)</b> → paste into <b>Ollama Address</b> → <b>Save</b>. Done! 🎉</li>
                 </ol>
 
-                <strong style={{ display: 'block', marginTop: '10px', color: '#a78bfa' }}>🍎 Mac Setup</strong>
-                <ol style={{ paddingLeft: '16px', margin: '4px 0 0 0' }}>
-                  <li>Quit Ollama from the top menu bar.</li>
-                  <li>Open <b>Terminal</b> and run: <code>OLLAMA_ORIGINS="*" ollama serve</code></li>
-                  <li>Open a 2nd Terminal tab, run: <code>ollama run llama3.2</code></li>
-                  <li>Install ngrok: <a href="https://ngrok.com/download" target="_blank" rel="noreferrer" style={{color:'#f59e0b'}}>ngrok.com/download</a></li>
-                  <li>In a 3rd Terminal: <code>ngrok http 11434</code></li>
-                  <li>Copy the <b>https://</b> URL ngrok gives you.</li>
-                  <li>Go to <b>Admin Settings</b> → paste that URL into the <b>Ollama Address</b> field and Save.</li>
+                <strong style={{ display: 'block', color: '#34d399', marginBottom: '4px' }}>🍎 Mac / Linux</strong>
+                <ol style={{ paddingLeft: '16px', margin: '0', display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                  <li>Quit Ollama from the <b>top menu bar</b>.</li>
+                  <li>Open <b>Terminal</b> and run:<br/>
+                    <code style={{background:'rgba(0,0,0,0.35)',padding:'3px 7px',borderRadius:'4px',display:'block',marginTop:'3px',wordBreak:'break-all'}}>OLLAMA_ORIGINS="*" ollama serve</code>
+                  </li>
+                  <li>Open a <b>2nd Terminal tab</b> and run:<br/>
+                    <code style={{background:'rgba(0,0,0,0.35)',padding:'3px 7px',borderRadius:'4px',display:'block',marginTop:'3px'}}>ollama run llama3.2</code>
+                  </li>
+                  <li>Install ngrok:<br/>
+                    <code style={{background:'rgba(0,0,0,0.35)',padding:'3px 7px',borderRadius:'4px',display:'block',marginTop:'3px'}}>brew install ngrok/ngrok/ngrok</code>
+                    <span style={{color:'rgba(255,255,255,0.45)',fontSize:'0.67rem'}}> Or download from <a href="https://ngrok.com/download" target="_blank" rel="noreferrer" style={{color:'#f59e0b'}}>ngrok.com/download</a></span>
+                  </li>
+                  <li>Sign up free at <a href="https://dashboard.ngrok.com/signup" target="_blank" rel="noreferrer" style={{color:'#f59e0b'}}>dashboard.ngrok.com</a>, then copy your <b>Auth Token</b>.</li>
+                  <li>In Terminal, run:<br/>
+                    <code style={{background:'rgba(0,0,0,0.35)',padding:'3px 7px',borderRadius:'4px',display:'block',marginTop:'3px',wordBreak:'break-all'}}>ngrok config add-authtoken YOUR_TOKEN_HERE</code>
+                  </li>
+                  <li>Start the tunnel:<br/>
+                    <code style={{background:'rgba(0,0,0,0.35)',padding:'3px 7px',borderRadius:'4px',display:'block',marginTop:'3px'}}>ngrok http 11434</code>
+                  </li>
+                  <li>Copy the <b style={{color:'#34d399'}}>https://</b> URL shown.</li>
+                  <li>Go to <b>Admin Settings (⚙️)</b> → paste into <b>Ollama Address</b> → <b>Save</b>. Done! 🎉</li>
                 </ol>
               </div>
             )}
