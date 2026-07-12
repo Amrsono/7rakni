@@ -95,13 +95,14 @@ async function callGemini(history, apiKey, model, onToken, onDone, onError) {
   }
 }
 
-async function callOllama(history, model, onToken, onDone, onError) {
+async function callOllama(history, model, baseUrl, onToken, onDone, onError) {
   try {
+    const url = (baseUrl || 'http://localhost:11434').replace(/\/$/, '');
     const messages = [
       { role: 'system', content: SYSTEM_PROMPT },
       ...history.map(m => ({ role: m.role, content: m.content }))
     ];
-    const res = await fetch('http://localhost:11434/api/chat', {
+    const res = await fetch(`${url}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ model, messages, stream: true })
@@ -213,6 +214,9 @@ export default function AgentPanel({ isOpen, onClose, activeTab, currentOutput, 
   // ── Ollama state ───────────────────────────────────────────────────────────
   const [ollamaWarning, setOllamaWarning] = useState(false);
   const [showOllamaHelp, setShowOllamaHelp] = useState(false);
+  const [ollamaBaseUrl, setOllamaBaseUrl] = useState(
+    () => localStorage.getItem('7rakni_ollama_url') || 'http://localhost:11434'
+  );
 
   // ── Chat state ─────────────────────────────────────────────────────────────
   const [messages, setMessages] = useState([
@@ -249,10 +253,12 @@ export default function AgentPanel({ isOpen, onClose, activeTab, currentOutput, 
   // ── Fetch Ollama models ────────────────────────────────────────────────────
   useEffect(() => {
     if (backend !== 'ollama') return;
-    const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-    if (!isLocalhost) { setOllamaWarning(true); return; }
-    setOllamaWarning(false);
-    fetch('http://localhost:11434/api/tags')
+    // Re-read URL from localStorage each time (in case user updated it in settings)
+    const savedUrl = localStorage.getItem('7rakni_ollama_url') || 'http://localhost:11434';
+    const url = savedUrl.replace(/\/$/, '');
+    setOllamaBaseUrl(url);
+    setOllamaModels([]);
+    fetch(`${url}/api/tags`)
       .then(r => r.json())
       .then(data => {
         const names = data.models?.map(m => m.name) || [];
@@ -371,7 +377,7 @@ export default function AgentPanel({ isOpen, onClose, activeTab, currentOutput, 
     if (backend === 'gemini') {
       await callGemini(history, geminiKey, onToken, onDone, onError);
     } else if (backend === 'ollama') {
-      await callOllama(history, ollamaModel, onToken, onDone, onError);
+      await callOllama(history, ollamaModel, ollamaBaseUrl, onToken, onDone, onError);
     } else if (backend === 'webllm') {
       await callWebLLM(history, webllmModel, onToken, onDone,
         (progress, text) => {
@@ -563,22 +569,28 @@ export default function AgentPanel({ isOpen, onClose, activeTab, currentOutput, 
             {showOllamaHelp && (
               <div style={{ marginTop: '4px', paddingTop: '10px', borderTop: '1px solid rgba(245,158,11,0.2)', fontSize: '0.72rem', color: 'rgba(255,255,255,0.8)', lineHeight: 1.5 }}>
                 <strong style={{ display: 'block', marginBottom: '8px', color: 'white' }}>How to setup Ollama for 7rakni web app:</strong>
-                <p style={{ marginBottom: '6px' }}>By default, Ollama blocks websites from connecting. You must allow this website by setting the <code>OLLAMA_ORIGINS</code> environment variable.</p>
+                <p style={{ marginBottom: '6px' }}>This app runs on HTTPS. Browsers block HTTPS pages from talking to local HTTP servers. You need <b>ngrok</b> to create a secure tunnel.</p>
 
                 <strong style={{ display: 'block', marginTop: '10px', color: '#a78bfa' }}>🪟 Windows Setup</strong>
                 <ol style={{ paddingLeft: '16px', margin: '4px 0 8px 0' }}>
-                  <li>Quit the Ollama app from your system tray (bottom right).</li>
-                  <li>Open <b>PowerShell</b>.</li>
-                  <li>Run: <code>$env:OLLAMA_ORIGINS="*"; ollama serve</code></li>
-                  <li>Keep that window open! Open another PowerShell and run: <code>ollama run llama3.2</code> to download the model.</li>
+                  <li>Quit Ollama from the system tray (bottom right).</li>
+                  <li>Open <b>PowerShell</b> and run: <code>$env:OLLAMA_ORIGINS="*"; ollama serve</code></li>
+                  <li>Open a 2nd PowerShell, run: <code>ollama run llama3.2</code></li>
+                  <li>Install ngrok: <a href="https://ngrok.com/download" target="_blank" rel="noreferrer" style={{color:'#f59e0b'}}>ngrok.com/download</a></li>
+                  <li>In a 3rd PowerShell run: <code>ngrok http 11434</code></li>
+                  <li>Copy the <b>https://</b> URL ngrok gives you (e.g. <code>https://abc123.ngrok-free.app</code>)</li>
+                  <li>Go to <b>Admin Settings</b> → paste that URL into the <b>Ollama Address</b> field and Save.</li>
                 </ol>
 
                 <strong style={{ display: 'block', marginTop: '10px', color: '#a78bfa' }}>🍎 Mac Setup</strong>
                 <ol style={{ paddingLeft: '16px', margin: '4px 0 0 0' }}>
-                  <li>Quit the Ollama app from the top menu bar.</li>
-                  <li>Open the <b>Terminal</b> app.</li>
-                  <li>Run: <code>OLLAMA_ORIGINS="*" ollama serve</code></li>
-                  <li>Keep that window open! Open another Terminal and run: <code>ollama run llama3.2</code> to download the model.</li>
+                  <li>Quit Ollama from the top menu bar.</li>
+                  <li>Open <b>Terminal</b> and run: <code>OLLAMA_ORIGINS="*" ollama serve</code></li>
+                  <li>Open a 2nd Terminal tab, run: <code>ollama run llama3.2</code></li>
+                  <li>Install ngrok: <a href="https://ngrok.com/download" target="_blank" rel="noreferrer" style={{color:'#f59e0b'}}>ngrok.com/download</a></li>
+                  <li>In a 3rd Terminal: <code>ngrok http 11434</code></li>
+                  <li>Copy the <b>https://</b> URL ngrok gives you.</li>
+                  <li>Go to <b>Admin Settings</b> → paste that URL into the <b>Ollama Address</b> field and Save.</li>
                 </ol>
               </div>
             )}
