@@ -69,6 +69,7 @@ export default function App() {
   const [isServerKeySet, setIsServerKeySet] = useState(false);
   const [isServerReplicateSet, setIsServerReplicateSet] = useState(false);
   const [isServerGeminiSet, setIsServerGeminiSet] = useState(false);
+  const [isServerHfSet, setIsServerHfSet] = useState(false);
   const [apiMode, setApiMode] = useState('demo');
 
   // Initialize Gallery with mock items in LocalStorage if empty
@@ -128,15 +129,18 @@ export default function App() {
           setIsServerKeySet(true);
           setIsServerReplicateSet(data.replicateServerKeySet || false);
           setIsServerGeminiSet(data.geminiServerKeySet || false);
+          setIsServerHfSet(data.hfServerKeySet || false);
         } else if (response.status === 400) {
           // Fallback compatibility if the server returned 400 before update
           setIsServerKeySet(true);
           setIsServerReplicateSet(true);
           setIsServerGeminiSet(false);
+          setIsServerHfSet(false);
         } else {
           setIsServerKeySet(false);
           setIsServerReplicateSet(false);
           setIsServerGeminiSet(false);
+          setIsServerHfSet(false);
         }
       } catch (e) {
         setIsServerKeySet(false);
@@ -475,16 +479,13 @@ export default function App() {
           <GalleryView gallery={gallery} setGallery={setGallery} />
         )}
         {activeTab === 'settings' && (
-          <SettingsView 
-            apiToken={apiToken} 
-            setApiToken={setApiToken} 
-            geminiKey={geminiKey}
-            setGeminiKey={setGeminiKey}
-            hfToken={hfToken}
-            setHfToken={setHfToken}
-            isServerKeySet={isServerKeySet} 
+          <SettingsPanel 
+            apiToken={apiToken} setApiToken={setApiToken} 
+            geminiKey={geminiKey} setGeminiKey={setGeminiKey}
+            hfToken={hfToken} setHfToken={setHfToken}
             isServerReplicateSet={isServerReplicateSet}
             isServerGeminiSet={isServerGeminiSet}
+            isServerHfSet={isServerHfSet}
             apiMode={apiMode}
           />
         )}
@@ -2825,9 +2826,9 @@ function GalleryView({ gallery, setGallery }) {
 // 8. ADMIN SETTINGS VIEW
 // ==========================================
 
-function SettingsView({ 
-  apiToken, setApiToken, geminiKey, setGeminiKey, hfToken, setHfToken,
-  isServerReplicateSet, isServerGeminiSet, apiMode 
+function SettingsPanel({ 
+  apiToken, setApiToken, geminiKey, setGeminiKey, hfToken, setHfToken, 
+  isServerReplicateSet, isServerGeminiSet, isServerHfSet, apiMode 
 }) {
   const [tempReplicateToken, setTempReplicateToken] = useState(apiToken);
   const [tempGeminiKey, setTempGeminiKey] = useState(geminiKey);
@@ -2898,8 +2899,15 @@ function SettingsView({
   }
 
   // Status computation for HuggingFace
-  const hfStatusText = hfToken ? 'Active (Local Token)' : 'Not Configured (Public Spaces)';
-  const hfStatusColor = hfToken ? '#10b981' : '#f59e0b'; // green or amber
+  let hfStatusText = 'Not Configured (Public Spaces)';
+  let hfStatusColor = 'var(--color-text-muted)';
+  if (hfToken) {
+    hfStatusText = 'Active (Local Token)';
+    hfStatusColor = '#10b981'; // Green
+  } else if (isServerHfSet) {
+    hfStatusText = 'Active (Server Key)';
+    hfStatusColor = '#3b82f6'; // Blue
+  }
 
   return (
     <div style={{ height: 'calc(100vh - 100px)', overflowY: 'auto', maxWidth: '650px', paddingRight: '12px' }}>

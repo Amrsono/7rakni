@@ -27,12 +27,15 @@ export default async function handler(req, res) {
 
   // Probe request / token detection
   const { type, input } = req.body || {};
+  const hfToken = req.headers['x-hf-token'] || process.env.HF_TOKEN;
+  
   if (!type && !input) {
-    if (replicateToken || geminiKey) {
+    if (replicateToken || geminiKey || hfToken) {
       res.status(200).json({
         status: 'ok',
         replicateServerKeySet: !!process.env.REPLICATE_API_TOKEN,
-        geminiServerKeySet: !!process.env.GEMINI_API_KEY
+        geminiServerKeySet: !!process.env.GEMINI_API_KEY,
+        hfServerKeySet: !!process.env.HF_TOKEN
       });
       return;
     } else {
