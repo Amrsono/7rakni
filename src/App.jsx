@@ -208,7 +208,8 @@ export default function App() {
     if (!prompt) return;
     try {
       if (onProgressLog) onProgressLog('Connecting to local Ollama...');
-      const response = await fetch(`${ollamaUrl}/api/generate`, {
+      const ollamaFetchUrl = `${ollamaUrl.replace(/\/$/, '')}/api/generate?ngrok-skip-browser-warning=true`;
+      const response = await fetch(ollamaFetchUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -662,6 +663,8 @@ export default function App() {
               hfToken={hfToken}
               setLogs={setLogs}
               setIsGenerating={setIsGenerating}
+              enhancePromptWithOllama={enhancePromptWithOllama}
+              runComfyUIGeneration={runComfyUIGeneration}
             />
           )}
           {activeTab === 'lip-sync' && (
@@ -677,6 +680,8 @@ export default function App() {
               hfToken={hfToken}
               setLogs={setLogs}
               setIsGenerating={setIsGenerating}
+              enhancePromptWithOllama={enhancePromptWithOllama}
+              runComfyUIGeneration={runComfyUIGeneration}
             />
           )}
         </div>
@@ -992,7 +997,7 @@ function SliderSplit({ beforeImage, afterImage }) {
 
 function TextToVideoView({ 
   isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
-  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating
+  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
 }) {
   return (
     <div className="workspace-grid">
@@ -1079,7 +1084,7 @@ function TextToVideoView({
 
 function TextToVideoControls({ 
   isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
-  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating
+  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
 }) {
   const [prompt, setPrompt] = useState('Breathtaking space travel sequence, cinematic spaceship drifting near a supermassive black hole with purple dust clouds, photorealistic 8k, Unreal Engine 5 render');
   const [aspectRatio, setAspectRatio] = useState('16:9');
@@ -1272,7 +1277,7 @@ function TextToVideoControls({
 
 function ImageToVideoView({ 
   isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
-  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating
+  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
 }) {
   return (
     <div className="workspace-grid">
@@ -1351,7 +1356,7 @@ function ImageToVideoView({
 
 function ImageToVideoControls({ 
   isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
-  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating
+  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
 }) {
   const [sourceImage, setSourceImage] = useState(null);
   const [prompt, setPrompt] = useState('');
@@ -1546,7 +1551,7 @@ function ImageToVideoControls({
 
 function OmniGenView({ 
   isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
-  apiMode, runLiveGeneration, setLogs, setIsGenerating
+  apiMode, runLiveGeneration, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
 }) {
   return (
     <div className="workspace-grid">
@@ -1610,7 +1615,7 @@ function OmniGenView({
 
 function OmniGenControls({ 
   isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
-  apiMode, runLiveGeneration, setLogs, setIsGenerating
+  apiMode, runLiveGeneration, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
 }) {
   const [slots, setSlots] = useState([null, null, null, null, null]);
   const [locks, setLocks] = useState({
@@ -1797,7 +1802,7 @@ function OmniGenControls({
 
 function ImageEditorView({ 
   isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
-  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating
+  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
 }) {
   const [subMode, setSubMode] = useState('text-to-image');
   
@@ -1929,7 +1934,7 @@ function ImageEditorView({
 
 function ImageEditorControls({ 
   subMode, isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
-  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating
+  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
 }) {
   const [prompt, setPrompt] = useState('Stunning cybernetic anime portrait, neon goggles, intricate facial detail, futuristic design, artstation trending');
   const [style, setStyle] = useState('Photorealistic');
@@ -2355,7 +2360,7 @@ function ImageEditorControls({
 
 function LipSyncView({ 
   isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
-  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating
+  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
 }) {
   const [isPlaying, setIsPlaying] = useState(false);
   const audioVisualizerIntervalRef = useRef(null);
@@ -2514,7 +2519,7 @@ function LipSyncView({
 
 function LipSyncControls({ 
   isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
-  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating
+  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
 }) {
   const [avatar, setAvatar] = useState(null);
   const [inputType, setInputType] = useState('script');
