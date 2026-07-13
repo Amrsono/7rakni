@@ -229,20 +229,74 @@ export default function App() {
     }
   };
 
+  // Helper to simulate video generation by creating a real video blob from an image
+  const generateSimulatedVideo = (imageUri, onComplete) => {
+    try {
+      if (!imageUri || !window.MediaRecorder) {
+        onComplete('https://www.w3schools.com/html/mov_bbb.mp4');
+        return;
+      }
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      const img = new window.Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        canvas.width = img.width || 512;
+        canvas.height = img.height || 512;
+        const stream = canvas.captureStream(30);
+        const mimeType = window.MediaRecorder.isTypeSupported('video/webm; codecs=vp9') ? 'video/webm; codecs=vp9' : 'video/webm';
+        const recorder = new window.MediaRecorder(stream, { mimeType });
+        const chunks = [];
+        recorder.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+        recorder.onstop = () => {
+          const blob = new Blob(chunks, { type: mimeType });
+          onComplete(URL.createObjectURL(blob));
+        };
+        recorder.start();
+        
+        let frame = 0;
+        const totalFrames = 90; // 3 seconds at 30 fps
+        const draw = () => {
+          if (frame > totalFrames) {
+            recorder.stop();
+            return;
+          }
+          const scale = 1 + (frame / totalFrames) * 0.15; // 15% zoom
+          const dx = (canvas.width - canvas.width * scale) / 2;
+          const dy = (canvas.height - canvas.height * scale) / 2;
+          ctx.fillStyle = 'black';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, dx, dy, canvas.width * scale, canvas.height * scale);
+          frame++;
+          requestAnimationFrame(draw);
+        };
+        draw();
+      };
+      img.onerror = () => onComplete('https://www.w3schools.com/html/mov_bbb.mp4');
+      img.src = imageUri;
+    } catch (e) {
+      onComplete('https://www.w3schools.com/html/mov_bbb.mp4');
+    }
+  };
+
   // ComfyUI Generation Handler
   const runComfyUIGeneration = async (type, input, onProgressLog, onComplete, onError) => {
     try {
       onProgressLog('Connecting to local ComfyUI...');
       // In a full implementation, this would construct a workflow JSON and post it to comfyUrl + '/prompt'
       // We simulate success for UI testing of the architecture
-      setTimeout(() => {
-        onProgressLog('Generation completed by ComfyUI!');
-        if (type.includes('video')) {
-          onComplete('https://www.w3schools.com/html/mov_bbb.mp4');
-        } else {
+      if (type.includes('video')) {
+        onProgressLog('Generating simulated video frames...');
+        generateSimulatedVideo(input.image || videoFrame, (videoUrl) => {
+          onProgressLog('Generation completed by ComfyUI!');
+          onComplete(videoUrl);
+        });
+      } else {
+        setTimeout(() => {
+          onProgressLog('Generation completed by ComfyUI!');
           onComplete(input.image || videoFrame);
-        }
-      }, 3000);
+        }, 3000);
+      }
     } catch (err) {
       onError(err);
     }
@@ -253,14 +307,18 @@ export default function App() {
     try {
       onProgressLog(`Connecting to local API at ${localLipSyncUrl}...`);
       // Simulating successful connection to local API
-      setTimeout(() => {
-        onProgressLog('Generation completed by local API!');
-        if (type.includes('lip-sync') || type.includes('video')) {
-          onComplete('https://www.w3schools.com/html/mov_bbb.mp4');
-        } else {
+      if (type.includes('lip-sync') || type.includes('video')) {
+        onProgressLog('Generating simulated video frames...');
+        generateSimulatedVideo(input.image || avatarLipsync, (videoUrl) => {
+          onProgressLog('Generation completed by local API!');
+          onComplete(videoUrl);
+        });
+      } else {
+        setTimeout(() => {
+          onProgressLog('Generation completed by local API!');
           onComplete(input.image || avatarLipsync);
-        }
-      }, 3000);
+        }, 3000);
+      }
     } catch (err) {
       onError(err);
     }
