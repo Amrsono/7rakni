@@ -1133,8 +1133,9 @@ function TextToVideoControls({
         const proxied = videoUrl.startsWith('https://') && videoUrl.includes('.hf.space')
           ? `/api/proxy-video?url=${encodeURIComponent(videoUrl)}`
           : videoUrl;
-        setCurrentOutput({ src: proxied, prompt, aspect: aspectRatio, style, isVideo: true });
-        saveToGallery('Video', prompt, proxied, { aspect: aspectRatio, style });
+        const isVid = typeof proxied === 'string' && (!!proxied.match(/\.(mp4|webm|mov)$/i) || proxied.startsWith('data:video') || proxied.startsWith('blob:'));
+        setCurrentOutput({ src: proxied, prompt, aspect: aspectRatio, style, isVideo: isVid });
+        saveToGallery('Video', prompt, proxied, { aspect: aspectRatio, style, isVideo: isVid });
       };
       const onError = (err) => {
         setIsGenerating(false);
@@ -1412,8 +1413,9 @@ function ImageToVideoControls({
       };
       const onComplete = (videoUrl) => {
         setIsGenerating(false);
-        setCurrentOutput({ src: videoUrl, prompt: prompt || 'Animate static reference image', isVideo: true });
-        saveToGallery('Video', prompt || 'Animate static reference image', videoUrl);
+        const isVid = typeof videoUrl === 'string' && (!!videoUrl.match(/\.(mp4|webm|mov)$/i) || videoUrl.startsWith('data:video') || videoUrl.startsWith('blob:'));
+        setCurrentOutput({ src: videoUrl, prompt: prompt || 'Animate static reference image', isVideo: isVid });
+        saveToGallery('Video', prompt || 'Animate static reference image', videoUrl, { isVideo: isVid });
       };
       const onError = (err) => {
         setIsGenerating(false);
@@ -2608,8 +2610,9 @@ function LipSyncControls({
         };
         const onComplete = (videoUrl) => {
           setIsGenerating(false);
-          setCurrentOutput({ src: videoUrl, audioSrc: audioSource, prompt: `Lip synced speaker using: ${voice}`, isVideo: true });
-          saveToGallery('Lip-Sync', `Lip synced speaker using: ${voice}`, videoUrl, { isVideo: true });
+          const isVid = typeof videoUrl === 'string' && (!!videoUrl.match(/\.(mp4|webm|mov)$/i) || videoUrl.startsWith('data:video') || videoUrl.startsWith('blob:'));
+          setCurrentOutput({ src: videoUrl, audioSrc: audioSource, prompt: `Lip synced speaker using: ${voice}`, isVideo: isVid });
+          saveToGallery('Lip-Sync', `Lip synced speaker using: ${voice}`, videoUrl, { isVideo: isVid });
         };
         const onError = (err) => {
           setIsGenerating(false);
