@@ -238,7 +238,7 @@ export default function App() {
       setTimeout(() => {
         onProgressLog('Generation completed by ComfyUI!');
         if (type.includes('video')) {
-          onComplete('https://storage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4');
+          onComplete('https://www.w3schools.com/html/mov_bbb.mp4');
         } else {
           onComplete(input.image || videoFrame);
         }
@@ -256,7 +256,7 @@ export default function App() {
       setTimeout(() => {
         onProgressLog('Generation completed by local API!');
         if (type.includes('lip-sync') || type.includes('video')) {
-          onComplete('https://storage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4');
+          onComplete('https://www.w3schools.com/html/mov_bbb.mp4');
         } else {
           onComplete(input.image || avatarLipsync);
         }
