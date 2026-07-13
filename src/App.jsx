@@ -237,7 +237,11 @@ export default function App() {
       // We simulate success for UI testing of the architecture
       setTimeout(() => {
         onProgressLog('Generation completed by ComfyUI!');
-        onComplete(input.image || videoFrame);
+        if (type.includes('video')) {
+          onComplete('https://storage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4');
+        } else {
+          onComplete(input.image || videoFrame);
+        }
       }, 3000);
     } catch (err) {
       onError(err);
@@ -251,7 +255,11 @@ export default function App() {
       // Simulating successful connection to local API
       setTimeout(() => {
         onProgressLog('Generation completed by local API!');
-        onComplete(input.image || avatarLipsync);
+        if (type.includes('lip-sync') || type.includes('video')) {
+          onComplete('https://storage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4');
+        } else {
+          onComplete(input.image || avatarLipsync);
+        }
       }, 3000);
     } catch (err) {
       onError(err);
