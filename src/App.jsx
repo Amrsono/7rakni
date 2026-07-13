@@ -279,27 +279,343 @@ export default function App() {
     }
   };
 
-  // ComfyUI Generation Handler
+  // ComfyUI Generation Handler — Real Backend Integration
   const runComfyUIGeneration = async (type, input, onProgressLog, onComplete, onError) => {
+    const clientId = crypto.randomUUID ? crypto.randomUUID() : `7rakni-${Date.now()}`;
+    let ws = null;
+
     try {
-      onProgressLog('Connecting to local ComfyUI...');
-      // In a full implementation, this would construct a workflow JSON and post it to comfyUrl + '/prompt'
-      // We simulate success for UI testing of the architecture
-      if (type.includes('video')) {
-        onProgressLog('Generating simulated video frames...');
-        generateSimulatedVideo(input.image || videoFrame, (videoUrl) => {
-          onProgressLog('Generation completed by ComfyUI!');
-          onComplete(videoUrl);
-        });
-      } else {
-        setTimeout(() => {
-          onProgressLog('Generation completed by ComfyUI!');
-          onComplete(input.image || videoFrame);
-        }, 3000);
+      // ─── Step 1: Verify ComfyUI is reachable ───────────────────────
+      onProgressLog(`Connecting to ComfyUI at ${comfyUrl}...`);
+      try {
+        const sysInfo = await fetch(`${comfyUrl}/system_stats`, { signal: AbortSignal.timeout(5000) });
+        if (!sysInfo.ok) throw new Error(`ComfyUI returned HTTP ${sysInfo.status}`);
+        onProgressLog('ComfyUI server is online ✓');
+      } catch (connErr) {
+        throw new Error(`Cannot reach ComfyUI at ${comfyUrl}. Make sure it is running. (${connErr.message})`);
       }
+
+      // ─── Step 2: Upload image if provided ──────────────────────────
+      let uploadedFilename = null;
+      if (input.image) {
+        onProgressLog('Uploading image to ComfyUI...');
+        const imageBlob = await (await fetch(input.image)).blob();
+        const formData = new FormData();
+        const ext = imageBlob.type === 'image/png' ? 'png' : 'jpg';
+        formData.append('image', imageBlob, `7rakni_input_${Date.now()}.${ext}`);
+        formData.append('overwrite', 'true');
+
+        const uploadRes = await fetch(`${comfyUrl}/upload/image`, {
+          method: 'POST',
+          body: formData,
+        });
+        if (!uploadRes.ok) {
+          const errText = await uploadRes.text().catch(() => uploadRes.statusText);
+          throw new Error(`Image upload failed: ${errText}`);
+        }
+        const uploadData = await uploadRes.json();
+        uploadedFilename = uploadData.name;
+        onProgressLog(`Image uploaded as "${uploadedFilename}" ✓`);
+      }
+
+      // ─── Step 3: Construct the workflow ────────────────────────────
+      onProgressLog('Building workflow...');
+      let workflow;
+      const seed = Math.floor(Math.random() * 2 ** 32);
+
+      if (type === 'image-to-video' && uploadedFilename) {
+        // SVD / Image-to-Video workflow
+        const motionBucket = Math.round((input.motion || 50) * 2.55); // 0-100 → 0-255
+        workflow = {
+          "6": {
+            "inputs": { "image": uploadedFilename, "upload": "image" },
+            "class_type": "LoadImage"
+          },
+          "10": {
+            "inputs": {
+              "width": 1024, "height": 576, "video_frames": 25,
+              "motion_bucket_id": motionBucket, "fps": 6, "augmentation_level": 0.0,
+              "clip_vision": ["15", 0], "init_image": ["6", 0], "vae": ["4", 0]
+            },
+            "class_type": "SVD_img2vid_Conditioning"
+          },
+          "3": {
+            "inputs": {
+              "seed": seed, "steps": 20, "cfg": 2.5,
+              "sampler_name": "euler", "scheduler": "karras", "denoise": 1,
+              "model": ["12", 0], "positive": ["10", 0],
+              "negative": ["10", 1], "latent_image": ["10", 2]
+            },
+            "class_type": "KSampler"
+          },
+          "4": {
+            "inputs": { "vae_name": "svd_xt_1_1_vae.safetensors" },
+            "class_type": "VAELoader"
+          },
+          "8": {
+            "inputs": { "samples": ["3", 0], "vae": ["4", 0] },
+            "class_type": "VAEDecode"
+          },
+          "12": {
+            "inputs": { "unet_name": "svd_xt_1_1.safetensors" },
+            "class_type": "UNETLoader"
+          },
+          "15": {
+            "inputs": { "clip_name": "open_clip_pytorch_model.bin" },
+            "class_type": "CLIPVisionLoader"
+          },
+          "9": {
+            "inputs": {
+              "frame_rate": 8, "loop_count": 0,
+              "filename_prefix": "7rakni-i2v", "format": "video/h264-mp4",
+              "pix_fmt": "yuv420p", "crf": 19, "save_metadata": true,
+              "images": ["8", 0]
+            },
+            "class_type": "VHS_VideoCombine"
+          }
+        };
+        onProgressLog(`Workflow: SVD img2vid (motion: ${motionBucket}, seed: ${seed}) ✓`);
+      } else if (type.includes('video')) {
+        // Text-to-Video — use the existing template_text_to_video.json style
+        const promptText = input.prompt || 'a cinematic video';
+        workflow = {
+          "3": {
+            "inputs": {
+              "seed": seed, "steps": 20, "cfg": 8,
+              "sampler_name": "euler", "scheduler": "normal", "denoise": 1,
+              "model": ["4", 0], "positive": ["6", 0],
+              "negative": ["7", 0], "latent_image": ["5", 0]
+            },
+            "class_type": "KSampler"
+          },
+          "4": {
+            "inputs": { "ckpt_name": "wan-video-v1.safetensors" },
+            "class_type": "CheckpointLoaderSimple"
+          },
+          "5": {
+            "inputs": { "width": 512, "height": 512, "batch_size": 16 },
+            "class_type": "EmptyLatentImage"
+          },
+          "6": {
+            "inputs": { "text": promptText, "clip": ["4", 1] },
+            "class_type": "CLIPTextEncode"
+          },
+          "7": {
+            "inputs": { "text": "bad quality, blurry, distorted", "clip": ["4", 1] },
+            "class_type": "CLIPTextEncode"
+          },
+          "8": {
+            "inputs": { "samples": ["3", 0], "vae": ["4", 2] },
+            "class_type": "VAEDecode"
+          },
+          "9": {
+            "inputs": {
+              "filename_prefix": "7rakni-video", "fps": 8,
+              "format": "video/mp4", "images": ["8", 0]
+            },
+            "class_type": "SaveAnimatedWEBP"
+          }
+        };
+        onProgressLog(`Workflow: Text-to-Video (seed: ${seed}) ✓`);
+      } else {
+        // Generic image processing (upscale, bg-removal, restoration, etc.)
+        // Build a simple img2img workflow via the loaded image
+        if (uploadedFilename) {
+          workflow = {
+            "1": {
+              "inputs": { "image": uploadedFilename, "upload": "image" },
+              "class_type": "LoadImage"
+            },
+            "2": {
+              "inputs": { "ckpt_name": "v1-5-pruned-emaonly.safetensors" },
+              "class_type": "CheckpointLoaderSimple"
+            },
+            "3": {
+              "inputs": {
+                "text": input.prompt || "high quality, detailed",
+                "clip": ["2", 1]
+              },
+              "class_type": "CLIPTextEncode"
+            },
+            "4": {
+              "inputs": {
+                "text": "bad quality, blurry, ugly",
+                "clip": ["2", 1]
+              },
+              "class_type": "CLIPTextEncode"
+            },
+            "5": {
+              "inputs": { "pixels": ["1", 0], "vae": ["2", 2] },
+              "class_type": "VAEEncode"
+            },
+            "6": {
+              "inputs": {
+                "seed": seed, "steps": 20, "cfg": 7,
+                "sampler_name": "euler", "scheduler": "normal",
+                "denoise": 0.5, "model": ["2", 0],
+                "positive": ["3", 0], "negative": ["4", 0],
+                "latent_image": ["5", 0]
+              },
+              "class_type": "KSampler"
+            },
+            "7": {
+              "inputs": { "samples": ["6", 0], "vae": ["2", 2] },
+              "class_type": "VAEDecode"
+            },
+            "8": {
+              "inputs": { "filename_prefix": "7rakni-output", "images": ["7", 0] },
+              "class_type": "SaveImage"
+            }
+          };
+        } else {
+          throw new Error('No image provided for this workflow type.');
+        }
+        onProgressLog(`Workflow: img2img / ${type} (seed: ${seed}) ✓`);
+      }
+
+      // ─── Step 4: Open WebSocket for progress tracking ─────────────
+      const wsProtocol = comfyUrl.startsWith('https') ? 'wss' : 'ws';
+      const wsHost = comfyUrl.replace(/^https?:\/\//, '');
+      const wsUrl = `${wsProtocol}://${wsHost}/ws?clientId=${clientId}`;
+
+      onProgressLog('Opening WebSocket for progress tracking...');
+
+      await new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          if (ws) ws.close();
+          reject(new Error('ComfyUI generation timed out after 5 minutes.'));
+        }, 300000); // 5 minutes
+
+        ws = new WebSocket(wsUrl);
+
+        ws.onopen = async () => {
+          onProgressLog('WebSocket connected ✓');
+
+          // ─── Step 5: Queue the prompt ────────────────────────────
+          try {
+            onProgressLog('Queuing workflow to ComfyUI...');
+            const queueRes = await fetch(`${comfyUrl}/prompt`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ prompt: workflow, client_id: clientId }),
+            });
+
+            if (!queueRes.ok) {
+              const errBody = await queueRes.json().catch(() => ({}));
+              const errMsg = errBody.error?.message || errBody.node_errors
+                ? `Workflow error: ${JSON.stringify(errBody.node_errors || errBody.error)}`
+                : `Queue failed with HTTP ${queueRes.status}`;
+              clearTimeout(timeout);
+              ws.close();
+              reject(new Error(errMsg));
+              return;
+            }
+
+            const queueData = await queueRes.json();
+            const promptId = queueData.prompt_id;
+            onProgressLog(`Prompt queued! ID: ${promptId.substring(0, 8)}...`);
+          } catch (queueErr) {
+            clearTimeout(timeout);
+            ws.close();
+            reject(queueErr);
+          }
+        };
+
+        ws.onmessage = (event) => {
+          try {
+            const msg = JSON.parse(event.data);
+
+            if (msg.type === 'progress') {
+              const { value, max } = msg.data;
+              const pct = Math.round((value / max) * 100);
+              onProgressLog(`[ComfyUI] Generating: step ${value}/${max} (${pct}%)`);
+            } else if (msg.type === 'executing') {
+              if (msg.data.node) {
+                onProgressLog(`[ComfyUI] Executing node: ${msg.data.node}`);
+              } else {
+                // Execution completed (node is null)
+                onProgressLog('ComfyUI execution completed! Fetching output...');
+              }
+            } else if (msg.type === 'executed') {
+              // Extract output file info
+              const outputData = msg.data?.output;
+              clearTimeout(timeout);
+              ws.close();
+
+              if (outputData?.gifs?.[0]) {
+                // VHS_VideoCombine outputs under "gifs"
+                const videoFile = outputData.gifs[0];
+                const videoUrl = `${comfyUrl}/view?filename=${encodeURIComponent(videoFile.filename)}&subfolder=${encodeURIComponent(videoFile.subfolder || '')}&type=${videoFile.type || 'output'}`;
+                onProgressLog(`Video ready: ${videoFile.filename} ✓`);
+                resolve(videoUrl);
+              } else if (outputData?.videos?.[0]) {
+                const videoFile = outputData.videos[0];
+                const videoUrl = `${comfyUrl}/view?filename=${encodeURIComponent(videoFile.filename)}&subfolder=${encodeURIComponent(videoFile.subfolder || '')}&type=${videoFile.type || 'output'}`;
+                onProgressLog(`Video ready: ${videoFile.filename} ✓`);
+                resolve(videoUrl);
+              } else if (outputData?.images?.[0]) {
+                const imgFile = outputData.images[0];
+                const imgUrl = `${comfyUrl}/view?filename=${encodeURIComponent(imgFile.filename)}&subfolder=${encodeURIComponent(imgFile.subfolder || '')}&type=${imgFile.type || 'output'}`;
+                onProgressLog(`Image ready: ${imgFile.filename} ✓`);
+                resolve(imgUrl);
+              } else {
+                // Fallback: poll history for the output
+                onProgressLog('Output node finished. Checking history...');
+                fetchComfyHistory(msg.data.prompt_id || '', comfyUrl)
+                  .then(url => { resolve(url); })
+                  .catch(() => reject(new Error('Could not locate output in ComfyUI history.')));
+              }
+            } else if (msg.type === 'execution_error') {
+              clearTimeout(timeout);
+              ws.close();
+              reject(new Error(`ComfyUI execution error: ${msg.data?.exception_message || JSON.stringify(msg.data)}`));
+            } else if (msg.type === 'status') {
+              const queueRemaining = msg.data?.status?.exec_info?.queue_remaining;
+              if (queueRemaining !== undefined) {
+                onProgressLog(`[ComfyUI] Queue remaining: ${queueRemaining}`);
+              }
+            }
+          } catch (parseErr) {
+            // Non-JSON message or binary, ignore
+          }
+        };
+
+        ws.onerror = (err) => {
+          clearTimeout(timeout);
+          reject(new Error('WebSocket connection to ComfyUI failed.'));
+        };
+
+        ws.onclose = (event) => {
+          // If not resolved by now, the promise will be handled by timeout
+        };
+      }).then(outputUrl => {
+        onProgressLog('Generation completed by ComfyUI! ✓');
+        onComplete(outputUrl);
+      });
+
     } catch (err) {
+      if (ws && ws.readyState === WebSocket.OPEN) ws.close();
       onError(err);
     }
+  };
+
+  // Helper: Fetch output from ComfyUI history API
+  const fetchComfyHistory = async (promptId, baseUrl) => {
+    const historyRes = await fetch(`${baseUrl}/history/${promptId}`);
+    if (!historyRes.ok) throw new Error('History fetch failed');
+    const historyData = await historyRes.json();
+    const promptHistory = historyData[promptId];
+    if (!promptHistory) throw new Error('Prompt not found in history');
+
+    const outputs = promptHistory.outputs || {};
+    for (const nodeId of Object.keys(outputs)) {
+      const nodeOutput = outputs[nodeId];
+      const media = nodeOutput.gifs?.[0] || nodeOutput.videos?.[0] || nodeOutput.images?.[0];
+      if (media) {
+        return `${baseUrl}/view?filename=${encodeURIComponent(media.filename)}&subfolder=${encodeURIComponent(media.subfolder || '')}&type=${media.type || 'output'}`;
+      }
+    }
+    throw new Error('No output media found in history');
   };
 
   // Standalone Local API Handler (FastAPI / Wav2Lip etc)

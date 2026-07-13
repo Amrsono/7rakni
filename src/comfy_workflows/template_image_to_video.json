@@ -1,0 +1,76 @@
+{
+  "6": {
+    "inputs": {
+      "image": "{{IMAGE_FILENAME}}",
+      "upload": "image"
+    },
+    "class_type": "LoadImage"
+  },
+  "10": {
+    "inputs": {
+      "width": 1024,
+      "height": 576,
+      "video_frames": 25,
+      "motion_bucket_id": {{MOTION_BUCKET_ID}},
+      "fps": 6,
+      "augmentation_level": 0.0,
+      "clip_vision": ["15", 0],
+      "init_image": ["6", 0],
+      "vae": ["4", 0]
+    },
+    "class_type": "SVD_img2vid_Conditioning"
+  },
+  "3": {
+    "inputs": {
+      "seed": {{SEED}},
+      "steps": 20,
+      "cfg": 2.5,
+      "sampler_name": "euler",
+      "scheduler": "karras",
+      "denoise": 1,
+      "model": ["12", 0],
+      "positive": ["10", 0],
+      "negative": ["10", 1],
+      "latent_image": ["10", 2]
+    },
+    "class_type": "KSampler"
+  },
+  "4": {
+    "inputs": {
+      "vae_name": "svd_xt_1_1_vae.safetensors"
+    },
+    "class_type": "VAELoader"
+  },
+  "8": {
+    "inputs": {
+      "samples": ["3", 0],
+      "vae": ["4", 0]
+    },
+    "class_type": "VAEDecode"
+  },
+  "12": {
+    "inputs": {
+      "unet_name": "svd_xt_1_1.safetensors"
+    },
+    "class_type": "UNETLoader"
+  },
+  "15": {
+    "inputs": {
+      "clip_name": "open_clip_pytorch_model.bin"
+    },
+    "class_type": "CLIPVisionLoader"
+  },
+  "9": {
+    "inputs": {
+      "frame_rate": 8,
+      "loop_count": 0,
+      "filename_prefix": "7rakni-i2v",
+      "format": "video/h264-mp4",
+      "pix_fmt": "yuv420p",
+      "crf": 19,
+      "save_metadata": true,
+      "images": ["8", 0]
+    },
+    "class_type": "VHS_VideoCombine"
+  }
+}
