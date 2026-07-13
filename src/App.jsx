@@ -1017,6 +1017,8 @@ function TextToVideoView({
           hfToken={hfToken}
           setLogs={setLogs}
           setIsGenerating={setIsGenerating}
+          enhancePromptWithOllama={enhancePromptWithOllama}
+          runComfyUIGeneration={runComfyUIGeneration}
         />
       </div>
 
@@ -1297,6 +1299,8 @@ function ImageToVideoView({
           hfToken={hfToken}
           setLogs={setLogs}
           setIsGenerating={setIsGenerating}
+          enhancePromptWithOllama={enhancePromptWithOllama}
+          runComfyUIGeneration={runComfyUIGeneration}
         />
       </div>
 
@@ -1569,6 +1573,8 @@ function OmniGenView({
           runLiveGeneration={runLiveGeneration}
           setLogs={setLogs}
           setIsGenerating={setIsGenerating}
+          enhancePromptWithOllama={enhancePromptWithOllama}
+          runComfyUIGeneration={runComfyUIGeneration}
         />
       </div>
 
@@ -1870,6 +1876,8 @@ function ImageEditorView({
           hfToken={hfToken}
           setLogs={setLogs}
           setIsGenerating={setIsGenerating}
+          enhancePromptWithOllama={enhancePromptWithOllama}
+          runComfyUIGeneration={runComfyUIGeneration}
         />
       </div>
 
@@ -2410,6 +2418,8 @@ function LipSyncView({
           hfToken={hfToken}
           setLogs={setLogs}
           setIsGenerating={setIsGenerating}
+          enhancePromptWithOllama={enhancePromptWithOllama}
+          runComfyUIGeneration={runComfyUIGeneration}
         />
       </div>
 
