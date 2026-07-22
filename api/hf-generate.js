@@ -97,7 +97,7 @@ const HF_SPACES = {
   },
   'omni-gen': {
     space: 'Shitao/OmniGen',
-    api: '/generate',
+    api: 0,
     description: 'OmniGen Multi-modal Reference'
   }
 };
@@ -270,9 +270,11 @@ export default async function handler(req, res) {
           1024,
           1024,
           2.5,
+          1.6,
           50,
-          42,
-          true
+          true,
+          false,
+          42
         ];
         break;
       }
@@ -281,7 +283,21 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: `Unsupported type: ${type}` });
     }
 
-    const result = await client.predict(spaceInfo.api, args);
+    let result;
+    try {
+      result = await client.predict(spaceInfo.api, args);
+    } catch (predictErr) {
+      const msg = String(predictErr?.message || predictErr);
+      if (msg.includes('no endpoint matching') || msg.includes('fn_index')) {
+        try {
+          result = await client.predict(0, args);
+        } catch (_) {
+          result = await client.predict('/predict', args);
+        }
+      } else {
+        throw predictErr;
+      }
+    }
 
     // Normalize result to a URL
     const data = result?.data;
