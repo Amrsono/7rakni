@@ -171,65 +171,25 @@ export default async function handler(req, res) {
         break;
 
       case 'image-to-video': {
-        // /image_to_video expects input_image_filepath as a Gradio ImageData object
-        // Schema: { url, path, orig_name, mime_type, size, is_stream, meta: { _type: "gradio.FileData" } }
-        let imageData = null;
-        if (input.image) {
-          const spaceUrl = `https://${spaceInfo.space.replace('/', '-').toLowerCase()}.hf.space`;
-          if (input.image.startsWith('data:')) {
-            // Detect mime type from data URI
-            const mimeMatch = input.image.match(/data:(image\/[a-zA-Z+]+);/);
-            const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
-            const ext = mimeType.split('/')[1]?.split('+')[0] || 'jpg';
-            const origName = `upload.${ext}`;
-
-            // Upload image to the space first, then reference by URL
-            const uploadedPath = await uploadToGradioSpace(input.image, spaceInfo.space);
-            const imageUrl = uploadedPath.startsWith('http')
-              ? uploadedPath
-              : `${spaceUrl}/file=${uploadedPath.startsWith('/') ? uploadedPath : '/' + uploadedPath}`;
-
-            imageData = {
-              url: imageUrl,
-              path: null,
-              orig_name: origName,
-              mime_type: mimeType,
-              size: null,
-              is_stream: false,
-              meta: { _type: 'gradio.FileData' }
-            };
-          } else if (input.image.startsWith('http')) {
-            // Infer extension from URL
-            const urlExt = input.image.split('?')[0].split('.').pop()?.toLowerCase() || 'jpg';
-            const mimeMap = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif' };
-            const mimeType = mimeMap[urlExt] || 'image/jpeg';
-            imageData = {
-              url: input.image,
-              path: null,
-              orig_name: `image.${urlExt}`,
-              mime_type: mimeType,
-              size: null,
-              is_stream: false,
-              meta: { _type: 'gradio.FileData' }
-            };
-          }
-        }
+        // Use handle_file() — the @gradio/client uploads the Blob and passes correct FileData
+        // This is the same pattern used by bg-remover, upscale, restore, etc.
+        const imageFileHandle = getFileHandle(input.image);
 
         const hfDuration = Math.min(8.5, Math.max(0.3, input.duration || 4));
         const loopPrompt = input.loop ? ' seamlessly looping, perfect loop' : '';
         args = [
           (input.prompt || 'Animate this image') + loopPrompt, // prompt
           'worst quality, inconsistent motion, blurry, jittery, distorted', // negative_prompt
-          imageData,          // input_image_filepath (ImageData object)
+          imageFileHandle,    // input_image_filepath — handled by Gradio client
           null,               // input_video_filepath
           512,                // height_ui
           704,                // width_ui
           'image-to-video',   // mode
-          hfDuration,         // duration_ui (user-selected, 0.3–8.5)
+          hfDuration,         // duration_ui (0.3–8.5s)
           9,                  // ui_frames_to_use
           42,                 // seed_ui
           true,               // randomize_seed
-          1,                  // ui_guidance_scale (space default is 1 for i2v)
+          1,                  // ui_guidance_scale
           true                // improve_texture_flag
         ];
         break;
