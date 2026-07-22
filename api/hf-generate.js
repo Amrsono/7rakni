@@ -96,9 +96,9 @@ const HF_SPACES = {
     description: 'CodeFormer Face Restore'
   },
   'omni-gen': {
-    space: 'Shitao/OmniGen',
+    space: 'TencentARC/PhotoMaker-V2',
     api: '/generate_image',
-    description: 'OmniGen Multi-modal Reference (Shitao)'
+    description: 'PhotoMaker V2 Multi-reference Consistency'
   }
 };
 
@@ -261,45 +261,30 @@ export default async function handler(req, res) {
         break;
 
       case 'omni-gen': {
-        // Shitao/OmniGen API: /generate_image
-        // Params: text, img1, img2, img3, height, width, guidance_scale, img_guidance_scale,
-        //         inference_steps, seed, separate_cfg_infer, offload_model,
-        //         use_input_image_size_as_output, max_input_image_size, randomize_seed
-
-        // Collect up to 3 reference images from slots or fallback to input.image
+        // TencentARC/PhotoMaker-V2 API: /generate_image
+        // Accepts reference images and generates high-consistency identity & style outputs
         const omniSlots = (input.slots && input.slots.filter(Boolean)) || [];
         const imgSources = omniSlots.length > 0
-          ? omniSlots.slice(0, 3).map(s => s.preview || s)
+          ? omniSlots.slice(0, 5).map(s => s.preview || s)
           : [input.image].filter(Boolean);
 
-        const img1 = imgSources[0] ? getFileHandle(imgSources[0]) : null;
-        const img2 = imgSources[1] ? getFileHandle(imgSources[1]) : null;
-        const img3 = imgSources[2] ? getFileHandle(imgSources[2]) : null;
+        const validHandles = imgSources.map(getFileHandle).filter(Boolean);
 
-        // OmniGen requires <img><|image_N|></img> placeholders in the prompt
-        let omniPrompt = input.prompt || 'Generate image from reference';
-        if (!omniPrompt.includes('<img>')) {
-          const tags = imgSources.map((_, i) => `<img><|image_${i + 1}|></img>`).join(' ');
-          omniPrompt = `${tags} ${omniPrompt}`;
-        }
-
-        const steps = Math.min(25, Math.max(15, Math.round((input.duration || 4) * 5)));
         args = [
-          omniPrompt, // text
-          img1,       // img1
-          img2,       // img2
-          img3,       // img3
-          1024,       // height
-          1024,       // width
-          2.5,        // guidance_scale
-          1.6,        // img_guidance_scale
-          steps,      // inference_steps (lowered to 20 for fast execution & zeroGPU duration limit safety)
-          42,         // seed
-          true,       // separate_cfg_infer
-          false,      // offload_model
-          false,      // use_input_image_size_as_output
-          1024,       // max_input_image_size
-          true        // randomize_seed
+          validHandles,                                              // upload_images
+          input.prompt || 'A high quality consistent photo',         // prompt
+          'nsfw, lowres, bad quality, blurry, distorted',           // negative_prompt
+          'Instagram (1:1)',                                         // aspect_ratio_name
+          'Photographic (Default)',                                  // style_name
+          20,                                                        // num_steps
+          20,                                                        // style_strength_ratio
+          1,                                                         // num_outputs
+          5.0,                                                       // guidance_scale
+          42,                                                        // seed
+          false,                                                     // use_doodle
+          null,                                                      // sketch_image
+          0.7,                                                       // adapter_conditioning_scale
+          0.8                                                        // adapter_conditioning_factor
         ];
         break;
       }
