@@ -96,8 +96,8 @@ const HF_SPACES = {
     description: 'CodeFormer Face Restore'
   },
   'omni-gen': {
-    space: 'Shitao/OmniGen',
-    api: 0,
+    space: 'BAAI/OmniGen-v1',
+    api: '/generate_image',
     description: 'OmniGen Multi-modal Reference'
   }
 };
@@ -264,17 +264,23 @@ export default async function handler(req, res) {
       case 'omni-gen': {
         const refImgUri = input.image || (input.slots && input.slots.find(Boolean)?.preview);
         const refImg = refImgUri ? getFileHandle(refImgUri) : null;
+        // OmniGen requires image placeholders in prompt: <img><|image_1|></img>
+        let omniPrompt = input.prompt || 'Generate image from reference';
+        if (refImg && !omniPrompt.includes('<img>')) {
+          omniPrompt = `<img><|image_1|></img> ${omniPrompt}`;
+        }
         args = [
-          input.prompt || 'Generate image from reference',
+          omniPrompt,
           refImg ? [refImg] : [],
-          1024,
-          1024,
-          2.5,
-          1.6,
-          50,
-          true,
-          false,
-          42
+          1024,  // height
+          1024,  // width
+          2.5,   // guidance_scale (text)
+          1.6,   // img_guidance_scale
+          50,    // num_inference_steps
+          true,  // separate_cfg_infer
+          false, // use_input_image_size_as_output
+          42,    // seed
+          true   // randomize_seed
         ];
         break;
       }
@@ -288,11 +294,17 @@ export default async function handler(req, res) {
       result = await client.predict(spaceInfo.api, args);
     } catch (predictErr) {
       const msg = String(predictErr?.message || predictErr);
+      console.error(`HF predict error [${spaceInfo.api}]:`, msg);
       if (msg.includes('no endpoint matching') || msg.includes('fn_index')) {
+        // Try fallback endpoints
         try {
-          result = await client.predict(0, args);
-        } catch (_) {
-          result = await client.predict('/predict', args);
+          result = await client.predict('/generate_image', args);
+        } catch (e1) {
+          try {
+            result = await client.predict('/predict', args);
+          } catch (_) {
+            result = await client.predict(0, args);
+          }
         }
       } else {
         throw predictErr;
