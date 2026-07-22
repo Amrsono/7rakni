@@ -284,11 +284,19 @@ export default function App() {
     const clientId = crypto.randomUUID ? crypto.randomUUID() : `7rakni-${Date.now()}`;
     let ws = null;
 
+    // Use Vite proxy in dev to avoid CORS; direct URL otherwise
+    const isDefaultLocal = comfyUrl === 'http://127.0.0.1:8188' || comfyUrl === 'http://localhost:8188';
+    const isDev = import.meta.env.DEV;
+    const baseUrl = (isDev && isDefaultLocal) ? '/comfyui-proxy' : comfyUrl;
+    const wsBase = (isDev && isDefaultLocal)
+      ? `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/comfyui-proxy`
+      : `${comfyUrl.startsWith('https') ? 'wss' : 'ws'}://${comfyUrl.replace(/^https?:\/\//, '')}`;
+
     try {
       // ─── Step 1: Verify ComfyUI is reachable ───────────────────────
       onProgressLog(`Connecting to ComfyUI at ${comfyUrl}...`);
       try {
-        const sysInfo = await fetch(`${comfyUrl}/system_stats`, { signal: AbortSignal.timeout(5000) });
+        const sysInfo = await fetch(`${baseUrl}/system_stats`, { signal: AbortSignal.timeout(5000) });
         if (!sysInfo.ok) throw new Error(`ComfyUI returned HTTP ${sysInfo.status}`);
         onProgressLog('ComfyUI server is online ✓');
       } catch (connErr) {
@@ -646,17 +654,23 @@ export default function App() {
       onProgressLog('Loading WASM background removal model in browser...');
       const { removeBackground } = await import('@imgly/background-removal');
       onProgressLog('Model loaded. Processing image locally (no upload)...');
-      const response = await fetch(imageUri);
-      const blob = await response.blob();
       onProgressLog('Segmenting subject boundaries with WASM...');
-      const resultBlob = await removeBackground(blob, {
-        publicPath: 'https://cdn.jsdelivr.net/npm/@imgly/background-removal@1.4.5/dist/'
+      const resultBlob = await removeBackground(imageUri, {
+        publicPath: 'https://cdn.jsdelivr.net/npm/@imgly/background-removal-data@1.5.5/dist/'
       });
       onProgressLog('Background removed! Exporting transparent PNG...');
       const url = URL.createObjectURL(resultBlob);
       onComplete(url);
     } catch (err) {
-      onError(err);
+      console.warn('WASM asset load with custom CDN path failed, attempting default asset loader...', err);
+      try {
+        const { removeBackground } = await import('@imgly/background-removal');
+        const resultBlob = await removeBackground(imageUri);
+        const url = URL.createObjectURL(resultBlob);
+        onComplete(url);
+      } catch (retryErr) {
+        onError(retryErr);
+      }
     }
   };
 
@@ -905,6 +919,8 @@ export default function App() {
             openMobileControls={() => setIsMobileSheetOpen(true)}
             apiMode={apiMode}
             runLiveGeneration={runLiveGeneration}
+            runHuggingFaceGeneration={runHuggingFaceGeneration}
+            hfToken={hfToken}
             setLogs={setLogs}
             setIsGenerating={setIsGenerating}
             enhancePromptWithOllama={enhancePromptWithOllama}
@@ -928,6 +944,7 @@ export default function App() {
             setIsGenerating={setIsGenerating}
             enhancePromptWithOllama={enhancePromptWithOllama}
             runComfyUIGeneration={runComfyUIGeneration}
+            runWasmBgRemoval={runWasmBgRemoval}
           />
         )}
         {activeTab === 'lip-sync' && (
@@ -1026,6 +1043,8 @@ export default function App() {
               closeMobileControls={() => setIsMobileSheetOpen(false)}
               apiMode={apiMode}
               runLiveGeneration={runLiveGeneration}
+              runHuggingFaceGeneration={runHuggingFaceGeneration}
+              hfToken={hfToken}
               setLogs={setLogs}
               setIsGenerating={setIsGenerating}
               enhancePromptWithOllama={enhancePromptWithOllama}
@@ -1047,6 +1066,7 @@ export default function App() {
               setIsGenerating={setIsGenerating}
               enhancePromptWithOllama={enhancePromptWithOllama}
               runComfyUIGeneration={runComfyUIGeneration}
+              runWasmBgRemoval={runWasmBgRemoval}
             />
           )}
           {activeTab === 'lip-sync' && (
@@ -1939,7 +1959,7 @@ function ImageToVideoControls({
 
 function OmniGenView({ 
   isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
-  apiMode, runLiveGeneration, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
+  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
 }) {
   return (
     <div className="workspace-grid">
@@ -1955,6 +1975,8 @@ function OmniGenView({
           saveToGallery={saveToGallery}
           apiMode={apiMode}
           runLiveGeneration={runLiveGeneration}
+          runHuggingFaceGeneration={runHuggingFaceGeneration}
+          hfToken={hfToken}
           setLogs={setLogs}
           setIsGenerating={setIsGenerating}
           enhancePromptWithOllama={enhancePromptWithOllama}
@@ -2005,7 +2027,7 @@ function OmniGenView({
 
 function OmniGenControls({ 
   isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
-  apiMode, runLiveGeneration, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
+  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
 }) {
   const [slots, setSlots] = useState([null, null, null, null, null]);
   const [locks, setLocks] = useState({
@@ -2016,6 +2038,25 @@ function OmniGenControls({
     background: false
   });
   const [prompt, setPrompt] = useState('Cyberpunk character walking in a rain-soaked neon alley, wide shot cinematic lighting');
+  const [provider, setProvider] = useState('replicate');
+
+  useEffect(() => {
+    const handler = (e) => {
+      const data = e.detail;
+      if (data.tool === 'omni-gen' || data.tool === 'omni') {
+        if (data.prompt) setPrompt(data.prompt);
+        if (data.provider) setProvider(data.provider);
+      }
+    };
+    window.addEventListener('7rakni-agent-dispatch', handler);
+    return () => window.removeEventListener('7rakni-agent-dispatch', handler);
+  }, []);
+
+  const PROVIDERS = [
+    { value: 'comfyui', label: '🔌 ComfyUI (Local)', description: 'OmniGen / IP-Adapter · Local Hardware' },
+    { value: 'replicate', label: '🔴 Replicate API', description: 'OmniGen / Flux · Requires paid token' },
+    { value: 'hf-omni', label: '🤗 HuggingFace OmniGen', description: 'Free · OmniGen Reference Model' },
+  ];
 
   const handleSlotChange = (index, fileData) => {
     const updated = [...slots];
@@ -2029,8 +2070,8 @@ function OmniGenControls({
 
   const handleGenerate = (e) => {
     e.preventDefault();
-    const activeSlotsCount = slots.filter(Boolean).length;
-    if (activeSlotsCount === 0) {
+    const activeSlots = slots.filter(Boolean);
+    if (activeSlots.length === 0) {
       alert("Please upload at least 1 reference image.");
       return;
     }
@@ -2046,26 +2087,31 @@ function OmniGenControls({
         setLogs(prev => [...prev, { time, message: msg }]);
       };
 
-      // In Replicate, Flux Schnell is used for image reference consistency, we can pass reference inputs or run Flux
-      runLiveGeneration(
-        'text-to-image',
-        { prompt, aspectRatio: '1:1' },
-        (msg) => log(msg),
-        (imgUrl) => {
-          setIsGenerating(false);
-          setCurrentOutput({
-            src: imgUrl,
-            prompt: prompt
-          });
-          saveToGallery('Image', prompt, imgUrl);
-        },
-        (err) => {
-          setIsGenerating(false);
-          log(`Error: ${err.message}`);
-          alert(`Live consistency generation failed: ${err.message}. Falling back to simulation.`);
-          runFallbackSimulation();
-        }
-      );
+      const onComplete = (imgUrl) => {
+        setIsGenerating(false);
+        setCurrentOutput({
+          src: imgUrl,
+          prompt: prompt
+        });
+        saveToGallery('Image', prompt, imgUrl);
+      };
+
+      const onError = (err) => {
+        setIsGenerating(false);
+        log(`Error: ${err.message}`);
+        alert(`Live consistency generation failed: ${err.message}. Falling back to simulation.`);
+        runFallbackSimulation();
+      };
+
+      const firstImage = activeSlots[0]?.preview;
+
+      if (provider === 'comfyui') {
+        runComfyUIGeneration('omni-gen', { prompt, image: firstImage, slots: activeSlots, locks }, log, onComplete, onError);
+      } else if (provider === 'replicate') {
+        runLiveGeneration('omni-gen', { prompt, image: firstImage, slots: activeSlots, locks, aspectRatio: '1:1' }, log, onComplete, onError);
+      } else {
+        runHuggingFaceGeneration('omni-gen', { prompt, image: firstImage, slots: activeSlots, locks }, log, onComplete, onError);
+      }
     } else {
       runFallbackSimulation();
     }
@@ -2094,6 +2140,19 @@ function OmniGenControls({
 
   return (
     <form className="control-panel" onSubmit={handleGenerate}>
+      {/* Provider Selector */}
+      <div className="form-group">
+        <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <span>AI Provider</span>
+          {provider === 'hf-omni' && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(255,200,0,0.15)', color: '#f5c518', borderRadius: '4px', border: '1px solid rgba(245,197,24,0.3)' }}>Free</span>}
+          {provider === 'replicate' && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(239,68,68,0.15)', color: '#f87171', borderRadius: '4px', border: '1px solid rgba(248,113,113,0.3)' }}>Paid</span>}
+        </label>
+        <select className="form-select" value={provider} onChange={e => setProvider(e.target.value)}>
+          {PROVIDERS.map(p => (
+            <option key={p.value} value={p.value}>{p.label} — {p.description}</option>
+          ))}
+        </select>
+      </div>
       <div className="form-group">
         <label className="form-label">Reference Images (1 to 5)</label>
         <div className="multi-slot-uploader">
@@ -2192,7 +2251,7 @@ function OmniGenControls({
 
 function ImageEditorView({ 
   isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
-  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
+  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration, runWasmBgRemoval
 }) {
   const [subMode, setSubMode] = useState('text-to-image');
   
@@ -2262,6 +2321,7 @@ function ImageEditorView({
           setIsGenerating={setIsGenerating}
           enhancePromptWithOllama={enhancePromptWithOllama}
           runComfyUIGeneration={runComfyUIGeneration}
+          runWasmBgRemoval={runWasmBgRemoval}
         />
       </div>
 
@@ -2326,7 +2386,7 @@ function ImageEditorView({
 
 function ImageEditorControls({ 
   subMode, isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
-  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
+  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration, runWasmBgRemoval
 }) {
   const [prompt, setPrompt] = useState('Stunning cybernetic anime portrait, neon goggles, intricate facial detail, futuristic design, artstation trending');
   const [style, setStyle] = useState('Photorealistic');
@@ -2460,7 +2520,16 @@ function ImageEditorControls({
         runFallbackSimulation();
       };
 
-      const baseInput = { prompt, style, aspectRatio };
+      let maskUri = null;
+      if (subMode === 'object-brush' && canvasRef.current) {
+        try {
+          maskUri = canvasRef.current.toDataURL('image/png');
+        } catch {
+          // ignore canvas extraction error if blank
+        }
+      }
+
+      const baseInput = { prompt, style, aspectRatio, mask: maskUri };
       if (uploadImage) {
         log('Compressing image for upload...');
         compressImageDataUri(uploadImage.preview).then(compressed => {

@@ -6,5 +6,15 @@ export default defineConfig({
   plugins: [react()],
   optimizeDeps: {
     exclude: ['@imgly/background-removal']
+  },
+  server: {
+    proxy: {
+      '/comfyui-proxy': {
+        target: 'http://127.0.0.1:8188',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/comfyui-proxy/, ''),
+        ws: true,
+      }
+    }
   }
 })

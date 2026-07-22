@@ -61,19 +61,44 @@ const HF_SPACES = {
     description: 'Parler TTS'
   },
   'bg-remover': {
-    space: 'not-lain/background-removal',
-    api: '/image',
-    description: 'Background Removal'
+    space: 'briaai/RMBG-1.4',
+    api: '/predict',
+    description: 'Bria AI RMBG 1.4 Background Removal'
+  },
+  'object-brush': {
+    space: 'fffiloni/FLUX.1-Fill-dev',
+    api: '/predict',
+    description: 'FLUX.1 Fill Inpainting'
+  },
+  'inpaint': {
+    space: 'fffiloni/FLUX.1-Fill-dev',
+    api: '/predict',
+    description: 'FLUX.1 Fill Inpainting'
+  },
+  'upscaler': {
+    space: 'doevent/Real-ESRGAN',
+    api: '/predict',
+    description: 'Real-ESRGAN Upscaler'
   },
   'upscale': {
     space: 'doevent/Real-ESRGAN',
     api: '/predict',
     description: 'Real-ESRGAN Upscaler'
   },
+  'restoration': {
+    space: 'sczhou/CodeFormer',
+    api: '/predict',
+    description: 'CodeFormer Face Restore'
+  },
   'restore': {
     space: 'sczhou/CodeFormer',
     api: '/predict',
     description: 'CodeFormer Face Restore'
+  },
+  'omni-gen': {
+    space: 'Shitao/OmniGen',
+    api: '/generate',
+    description: 'OmniGen Multi-modal Reference'
   }
 };
 
@@ -210,13 +235,47 @@ export default async function handler(req, res) {
         ];
         break;
 
+      case 'object-brush':
+      case 'inpaint': {
+        const imgHandle = getFileHandle(input.image);
+        const maskHandle = input.mask ? getFileHandle(input.mask) : imgHandle;
+        args = [
+          imgHandle,
+          maskHandle,
+          input.prompt || 'Inpaint painted image region',
+          'worst quality, blurry, distorted',
+          42,
+          true,
+          30
+        ];
+        break;
+      }
+
+      case 'upscaler':
       case 'upscale':
         args = [getFileHandle(input.image), 4, 'RealESRGAN_x4plus', 0.5, false];
         break;
 
+      case 'restoration':
       case 'restore':
         args = [getFileHandle(input.image), 0.5, true, true];
         break;
+
+      case 'omni-gen': {
+        const refImgUri = input.image || (input.slots && input.slots.find(Boolean)?.preview);
+        const refImg = refImgUri ? getFileHandle(refImgUri) : null;
+        args = [
+          input.prompt || 'Generate image from reference',
+          refImg ? [refImg] : [],
+          1024,
+          1024,
+          2.5,
+          50,
+          42,
+          true
+        ];
+        break;
+      }
 
       default:
         return res.status(400).json({ error: `Unsupported type: ${type}` });
@@ -231,25 +290,30 @@ export default async function handler(req, res) {
     const resolveGradioUrl = (item, space) => {
       if (!item) return null;
       if (typeof item === 'string') {
-        // Plain filepath or URL
-        if (item.startsWith('http')) return item;
-        // Server-local path — build the HF space file URL
-        return `https://${space.replace('/', '-').toLowerCase()}.hf.space/file=${item}`;
+        if (item.startsWith('http') || item.startsWith('data:')) return item;
+        const normalizedSpace = space.replace('/', '-').toLowerCase();
+        const cleanPath = item.startsWith('/') ? item : '/' + item;
+        return `https://${normalizedSpace}.hf.space/file=${cleanPath}`;
       }
-      if (item?.url) return item.url;
-      if (item?.path) {
-        if (item.path.startsWith('http')) return item.path;
-        return `https://${space.replace('/', '-').toLowerCase()}.hf.space/file=${item.path}`;
+      if (Array.isArray(item)) {
+        for (const subItem of item) {
+          const res = resolveGradioUrl(subItem, space);
+          if (res) return res;
+        }
+        return null;
       }
-      if (item?.video) return resolveGradioUrl(item.video, space);
+      if (typeof item === 'object') {
+        if (item.url) return resolveGradioUrl(item.url, space);
+        if (item.path) return resolveGradioUrl(item.path, space);
+        if (item.name) return resolveGradioUrl(item.name, space);
+        if (item.file) return resolveGradioUrl(item.file, space);
+        if (item.image) return resolveGradioUrl(item.image, space);
+        if (item.value) return resolveGradioUrl(item.value, space);
+      }
       return null;
     };
 
-    if (Array.isArray(data)) {
-      outputUrl = resolveGradioUrl(data[0], spaceInfo.space);
-    } else {
-      outputUrl = resolveGradioUrl(data, spaceInfo.space);
-    }
+    outputUrl = resolveGradioUrl(data, spaceInfo.space);
 
     if (!outputUrl) {
       return res.status(500).json({

@@ -107,6 +107,33 @@ export default async function handler(req, res) {
     let modelInput = {};
 
     switch (type) {
+      case 'omni-gen': {
+        const refImage = input.image || (input.slots && input.slots.find(Boolean)?.preview);
+        if (refImage) {
+          modelOwner = 'vector-space';
+          modelName = 'omni-gen';
+          modelInput = {
+            prompt: input.prompt,
+            input_images: [refImage],
+            height: 1024,
+            width: 1024,
+            guidance_scale: 2.5,
+            inference_steps: 50
+          };
+        } else {
+          modelOwner = 'black-forest-labs';
+          modelName = 'flux-schnell';
+          modelInput = {
+            prompt: input.prompt,
+            aspect_ratio: input.aspectRatio || '1:1',
+            output_format: 'webp',
+            output_quality: 90,
+            num_inference_steps: 4
+          };
+        }
+        break;
+      }
+
       case 'text-to-image':
         modelOwner = 'black-forest-labs';
         modelName = 'flux-schnell';
@@ -127,6 +154,19 @@ export default async function handler(req, res) {
         };
         break;
 
+      case 'object-brush':
+      case 'inpaint':
+        modelOwner = 'stability-ai';
+        modelName = 'stable-diffusion-inpainting';
+        modelInput = {
+          image: input.image,
+          mask: input.mask || input.image,
+          prompt: input.prompt || 'inpainting high quality',
+          num_inference_steps: 30
+        };
+        break;
+
+      case 'upscaler':
       case 'upscale':
         modelOwner = 'nightmare-ai';
         modelName = 'real-esrgan';
@@ -137,6 +177,7 @@ export default async function handler(req, res) {
         };
         break;
 
+      case 'restoration':
       case 'restore':
         modelOwner = 'tencentarc';
         modelName = 'gfpgan';

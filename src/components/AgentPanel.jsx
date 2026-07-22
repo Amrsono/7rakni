@@ -95,14 +95,21 @@ async function callGemini(history, apiKey, model, onToken, onDone, onError) {
   }
 }
 
+// Build a fetch URL that bypasses ngrok's browser-warning page via query param
+// (custom headers trigger CORS preflight that Ollama doesn't whitelist, blocking the request)
+function ollamaFetchUrl(base, path) {
+  const url = (base || 'http://localhost:11434').replace(/\/$/, '');
+  const sep = path.includes('?') ? '&' : '?';
+  return `${url}${path}${sep}ngrok-skip-browser-warning=true`;
+}
+
 async function callOllama(history, model, baseUrl, onToken, onDone, onError) {
   try {
-    const url = (baseUrl || 'http://localhost:11434').replace(/\/$/, '');
     const messages = [
       { role: 'system', content: SYSTEM_PROMPT },
       ...history.map(m => ({ role: m.role, content: m.content }))
     ];
-    const res = await fetch(`${url}/api/chat`, {
+    const res = await fetch(ollamaFetchUrl(baseUrl, '/api/chat'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ model, messages, stream: true })
@@ -217,6 +224,7 @@ export default function AgentPanel({ isOpen, onClose, activeTab, currentOutput, 
   const [ollamaBaseUrl, setOllamaBaseUrl] = useState(
     () => localStorage.getItem('7rakni_ollama_url') || 'http://localhost:11434'
   );
+  const [ollamaRetry, setOllamaRetry] = useState(0);
 
   // ── Chat state ─────────────────────────────────────────────────────────────
   const [messages, setMessages] = useState([
@@ -258,7 +266,7 @@ export default function AgentPanel({ isOpen, onClose, activeTab, currentOutput, 
     const url = savedUrl.replace(/\/$/, '');
     setOllamaBaseUrl(url);
     setOllamaModels([]);
-    fetch(`${url}/api/tags`)
+    fetch(ollamaFetchUrl(url, '/api/tags'))
       .then(r => r.json())
       .then(data => {
         const names = data.models?.map(m => m.name) || [];
@@ -266,7 +274,7 @@ export default function AgentPanel({ isOpen, onClose, activeTab, currentOutput, 
         if (names.length > 0) setOllamaModel(names[0]);
       })
       .catch(() => setOllamaModels([]));
-  }, [backend]);
+  }, [backend, ollamaRetry]);
 
   // ── Voice input setup ──────────────────────────────────────────────────────
   const startListening = () => {
@@ -375,7 +383,7 @@ export default function AgentPanel({ isOpen, onClose, activeTab, currentOutput, 
 
     // ── Dispatch to backend ────────────────────────────────────────────────
     if (backend === 'gemini') {
-      await callGemini(history, geminiKey, onToken, onDone, onError);
+      await callGemini(history, geminiKey, 'gemini-2.0-flash', onToken, onDone, onError);
     } else if (backend === 'ollama') {
       await callOllama(history, ollamaModel, ollamaBaseUrl, onToken, onDone, onError);
     } else if (backend === 'webllm') {
@@ -387,7 +395,7 @@ export default function AgentPanel({ isOpen, onClose, activeTab, currentOutput, 
         onError
       );
     }
-  }, [messages, isThinking, backend, geminiKey, ollamaModel, webllmModel, webllmStatus, activeTab, currentOutput, onDispatch]);
+  }, [messages, isThinking, backend, geminiKey, ollamaModel, ollamaBaseUrl, webllmModel, webllmStatus, activeTab, currentOutput, onDispatch]);
 
   // ── Confirm WebLLM download ────────────────────────────────────────────────
   const confirmWebLLMDownload = async () => {
@@ -555,16 +563,29 @@ export default function AgentPanel({ isOpen, onClose, activeTab, currentOutput, 
           }}>
             <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
               <AlertTriangle size={16} style={{ color: '#f59e0b', flexShrink: 0, marginTop: '1px' }} />
-              <div style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.7)', lineHeight: 1.5 }}>
-                <strong style={{ color: '#f59e0b' }}>Ollama is not connected.</strong> Because 7rakni runs on HTTPS, your browser blocks direct connections to local servers. You need <b>ngrok</b> — a free tool that creates a secure tunnel to your local Ollama.
-                <button
-                  onClick={() => setShowOllamaHelp(!showOllamaHelp)}
-                  style={{ display: 'block', marginTop: '6px', padding: '4px 8px', background: 'rgba(245,158,11,0.2)', border: 'none', borderRadius: '4px', color: '#f59e0b', cursor: 'pointer', fontSize: '0.7rem', fontWeight: 600 }}
-                >
-                  {showOllamaHelp ? '▲ Hide Instructions' : '▼ Show Step-by-Step Setup'}
-                </button>
+              <div style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.7)', lineHeight: 1.5, flex: 1 }}>
+                <strong style={{ color: '#f59e0b' }}>Ollama is not connected.</strong>{' '}
+                {window.location.protocol === 'https:' && ollamaBaseUrl.startsWith('http:')
+                  ? <>Your browser blocks <code style={{background:'rgba(0,0,0,0.3)',padding:'1px 4px',borderRadius:'3px'}}>http://</code> connections from HTTPS pages. You need to use <b>ngrok</b> to create a secure tunnel, then paste the <code style={{background:'rgba(0,0,0,0.3)',padding:'1px 4px',borderRadius:'3px'}}>https://</code> URL in Settings.</>
+                  : <>Make sure Ollama is running and started with <code style={{background:'rgba(0,0,0,0.3)',padding:'1px 4px',borderRadius:'3px'}}>OLLAMA_ORIGINS="*"</code>.</>
+                }
+                <div style={{ display: 'flex', gap: '6px', marginTop: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    onClick={() => setOllamaRetry(r => r + 1)}
+                    style={{ padding: '4px 10px', background: 'rgba(245,158,11,0.25)', border: '1px solid rgba(245,158,11,0.5)', borderRadius: '5px', color: '#f59e0b', cursor: 'pointer', fontSize: '0.7rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}
+                  >
+                    <RefreshCw size={10} /> Retry Connection
+                  </button>
+                  <button
+                    onClick={() => setShowOllamaHelp(!showOllamaHelp)}
+                    style={{ padding: '4px 8px', background: 'rgba(245,158,11,0.15)', border: 'none', borderRadius: '5px', color: '#f59e0b', cursor: 'pointer', fontSize: '0.7rem', fontWeight: 600 }}
+                  >
+                    {showOllamaHelp ? '▲ Hide Instructions' : '▼ Show Setup Guide'}
+                  </button>
+                </div>
               </div>
             </div>
+
 
             {showOllamaHelp && (
               <div style={{ paddingTop: '10px', borderTop: '1px solid rgba(245,158,11,0.2)', fontSize: '0.71rem', color: 'rgba(255,255,255,0.85)', lineHeight: 1.7 }}>
