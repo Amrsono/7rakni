@@ -283,6 +283,7 @@ export default async function handler(req, res) {
           omniPrompt = `${tags} ${omniPrompt}`;
         }
 
+        const steps = Math.min(25, Math.max(15, Math.round((input.duration || 4) * 5)));
         args = [
           omniPrompt, // text
           img1,       // img1
@@ -292,7 +293,7 @@ export default async function handler(req, res) {
           1024,       // width
           2.5,        // guidance_scale
           1.6,        // img_guidance_scale
-          50,         // inference_steps
+          steps,      // inference_steps (lowered to 20 for fast execution & zeroGPU duration limit safety)
           42,         // seed
           true,       // separate_cfg_infer
           false,      // offload_model
@@ -313,7 +314,37 @@ export default async function handler(req, res) {
     } catch (predictErr) {
       const msg = String(predictErr?.message || predictErr);
       console.error(`HF predict error [${spaceInfo.api}]:`, msg);
-      if (msg.includes('no endpoint matching') || msg.includes('fn_index')) {
+      if (type === 'omni-gen' && (msg.includes('GPU duration') || msg.includes('maximum allowed') || msg.includes('metadata') || msg.includes('401'))) {
+        console.log('OmniGen space limited by ZeroGPU, falling back to PhotoMaker-V2...');
+        try {
+          const pmClient = await Client.connect('TencentARC/PhotoMaker-V2', connectOptions);
+          const omniSlots = (input.slots && input.slots.filter(Boolean)) || [];
+          const imgSources = omniSlots.length > 0
+            ? omniSlots.slice(0, 3).map(s => s.preview || s)
+            : [input.image].filter(Boolean);
+          const validHandles = imgSources.map(getFileHandle).filter(Boolean);
+          const pmArgs = [
+            validHandles,
+            input.prompt || 'A photo of a person',
+            'nsfw, lowres, bad quality, blurry',
+            'Instagram (1:1)',
+            'Photographic (Default)',
+            20,
+            20,
+            1,
+            5.0,
+            42,
+            false,
+            null,
+            0.7,
+            0.8
+          ];
+          result = await pmClient.predict('/generate_image', pmArgs);
+          spaceInfo.space = 'TencentARC/PhotoMaker-V2';
+        } catch (fallbackErr) {
+          throw predictErr;
+        }
+      } else if (msg.includes('no endpoint matching') || msg.includes('fn_index')) {
         // Try fallback endpoints
         try {
           result = await client.predict('/generate_image', args);

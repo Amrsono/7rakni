@@ -2052,6 +2052,7 @@ function OmniGenControls({
     background: false
   });
   const [prompt, setPrompt] = useState('Cyberpunk character walking in a rain-soaked neon alley, wide shot cinematic lighting');
+  const [duration, setDuration] = useState(4);
   const [provider, setProvider] = useState('replicate');
 
   useEffect(() => {
@@ -2120,11 +2121,11 @@ function OmniGenControls({
       const firstImage = activeSlots[0]?.preview;
 
       if (provider === 'comfyui') {
-        runComfyUIGeneration('omni-gen', { prompt, image: firstImage, slots: activeSlots, locks }, log, onComplete, onError);
+        runComfyUIGeneration('omni-gen', { prompt, image: firstImage, slots: activeSlots, locks, duration }, log, onComplete, onError);
       } else if (provider === 'replicate') {
-        runLiveGeneration('omni-gen', { prompt, image: firstImage, slots: activeSlots, locks, aspectRatio: '1:1' }, log, onComplete, onError);
+        runLiveGeneration('omni-gen', { prompt, image: firstImage, slots: activeSlots, locks, duration, aspectRatio: '1:1' }, log, onComplete, onError);
       } else {
-        runHuggingFaceGeneration('omni-gen', { prompt, image: firstImage, slots: activeSlots, locks }, log, onComplete, onError);
+        runHuggingFaceGeneration('omni-gen', { prompt, image: firstImage, slots: activeSlots, locks, duration }, log, onComplete, onError);
       }
     } else {
       runFallbackSimulation();
@@ -2224,6 +2225,25 @@ function OmniGenControls({
             <span>Background</span>
             <div className="toggle-indicator"></div>
           </div>
+        </div>
+      </div>
+
+      <div className="slider-container">
+        <div className="slider-header">
+          <span className="form-label">Duration</span>
+          <span className="slider-val">{duration}s</span>
+        </div>
+        <input 
+          type="range" 
+          className="slider-input" 
+          min="2" 
+          max="8" 
+          step="1" 
+          value={duration}
+          onChange={e => setDuration(Number(e.target.value))} 
+        />
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.65rem', color: 'var(--color-secondary)', marginTop: '4px' }}>
+          <span>2s</span><span>4s</span><span>6s</span><span>8s</span>
         </div>
       </div>
 
