@@ -1,6 +1,11 @@
 {
   "framework": "vite",
   "cleanUrls": true,
+  "functions": {
+    "api/hf-generate.js": { "maxDuration": 300 },
+    "api/generate.js": { "maxDuration": 300 },
+    "api/check.js": { "maxDuration": 30 }
+  },
   "rewrites": [
     { "source": "/(.*)", "destination": "/index.html" }
   ]
