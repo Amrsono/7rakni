@@ -178,17 +178,18 @@ export default async function handler(req, res) {
            uploadedImagePath = input.image; // Use URL directly
         }
 
+        const hfDuration = Math.min(8.5, Math.max(1, input.duration || 4));
+        const loopPrompt = input.loop ? ' seamlessly looping, perfect loop' : '';
         args = [
-          input.prompt || 'Animate this image', // prompt
+          (input.prompt || 'Animate this image') + loopPrompt, // prompt
           'worst quality, inconsistent motion, blurry, jittery, distorted', // negative_prompt
           uploadedImagePath,  // input_image_filepath
-
           null,               // input_video_filepath
           512,                // height_ui
           704,                // width_ui
           'image-to-video',   // mode
-          2,                  // duration_ui
-          9,                  // ui_frames_to_use (fixed shifted args)
+          hfDuration,         // duration_ui (user-selected)
+          9,                  // ui_frames_to_use
           42,                 // seed_ui
           true,               // randomize_seed
           3,                  // ui_guidance_scale

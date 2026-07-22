@@ -1769,6 +1769,7 @@ function ImageToVideoControls({
   const [prompt, setPrompt] = useState('');
   const [keyframes, setKeyframes] = useState([]);
   const [motionStrength, setMotionStrength] = useState(50);
+  const [duration, setDuration] = useState(4);
   const [loopTransition, setLoopTransition] = useState(false);
   const [provider, setProvider] = useState('replicate');
 
@@ -1829,11 +1830,11 @@ function ImageToVideoControls({
       log('Compressing image for upload...');
       compressImageDataUri(sourceImage.preview).then(compressed => {
         if (provider === 'comfyui') {
-          runComfyUIGeneration('image-to-video', { image: compressed, motion: motionStrength, prompt }, log, onComplete, onError);
+          runComfyUIGeneration('image-to-video', { image: compressed, motion: motionStrength, duration, loop: loopTransition, prompt }, log, onComplete, onError);
         } else if (provider === 'replicate') {
-          runLiveGeneration('image-to-video', { image: compressed, motion: motionStrength, prompt }, log, onComplete, onError);
+          runLiveGeneration('image-to-video', { image: compressed, motion: motionStrength, duration, loop: loopTransition, prompt }, log, onComplete, onError);
         } else {
-          runHuggingFaceGeneration('image-to-video', { image: compressed, motion: motionStrength, prompt }, log, onComplete, onError);
+          runHuggingFaceGeneration('image-to-video', { image: compressed, motion: motionStrength, duration, loop: loopTransition, prompt }, log, onComplete, onError);
         }
       }).catch(onError);
     } else {
@@ -1846,13 +1847,14 @@ function ImageToVideoControls({
       "Analyzing static starting image boundaries...",
       "Mapping active keyframe anchor coordinates (" + keyframes.length + " keyframes detected)...",
       "Synthesizing motion vectors matching directional nodes...",
+      `Configuring output duration: ${duration}s${loopTransition ? ' · Loop enabled' : ''}...`,
       "Generating optical flow sequence...",
       "Injecting temporal flow fields (Denoising step 10/20)...",
       "Smoothing transition loops (Transition: " + (loopTransition ? "Yes" : "No") + ")...",
       "Compiling video sequences..."
     ];
     triggerLogSequence(steps, () => {
-      setCurrentOutput({ src: sourceImage.preview, prompt: prompt || `Animated static source asset with motion strength ${motionStrength}%` });
+      setCurrentOutput({ src: sourceImage.preview, prompt: prompt || `Animated static source asset · ${duration}s · Motion ${motionStrength}%` });
     });
   };
 
@@ -1932,9 +1934,21 @@ function ImageToVideoControls({
           onChange={e => setMotionStrength(Number(e.target.value))} />
       </div>
 
+      <div className="slider-container">
+        <div className="slider-header">
+          <span className="form-label">Duration</span>
+          <span className="slider-val">{duration}s</span>
+        </div>
+        <input type="range" className="slider-input" min="2" max="8" step="1" value={duration}
+          onChange={e => setDuration(Number(e.target.value))} />
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.65rem', color: 'var(--color-secondary)', marginTop: '4px' }}>
+          <span>2s</span><span>4s</span><span>6s</span><span>8s</span>
+        </div>
+      </div>
+
       <div className="toggle-grid">
         <div className={`toggle-chip ${loopTransition ? 'active' : ''}`} onClick={() => setLoopTransition(!loopTransition)}>
-          <span>Transition Loop</span>
+          <span>🔁 Loop Video</span>
           <div className="toggle-indicator"></div>
         </div>
       </div>

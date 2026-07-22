@@ -197,14 +197,18 @@ export default async function handler(req, res) {
           }
         }
 
+        const vidDuration = Math.min(8, Math.max(2, input.duration || 4));
+        const vidFrames = Math.round(vidDuration * 6); // SVD runs at ~6fps, scale frames by duration
+
         modelOwner = 'stability-ai';
         modelName = 'stable-video-diffusion';
         modelInput = {
           input_image: uploadedImagePath,
-          video_length: '14_frames_with_svd',
+          video_length: vidFrames <= 14 ? '14_frames_with_svd' : '25_frames_with_svd_xt',
           sizing: 'keep_input_size',
           motion_bucket_id: input.motion || 127,
-          fps: 6
+          fps: 6,
+          ...(input.loop ? { loop: true } : {})
         };
         break;
       }
