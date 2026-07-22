@@ -42,7 +42,7 @@ const HF_SPACES = {
   },
   'image-to-video': {
     space: 'Lightricks/ltx-video-distilled',
-    api: '/text_to_video',
+    api: '/image_to_video',
     description: 'LTX Video Distilled (Img2Vid)'
   },
   'text-to-video-cog': {
@@ -171,32 +171,42 @@ export default async function handler(req, res) {
         break;
 
       case 'image-to-video': {
-        let uploadedImagePath = input.image;
-        if (input.image && input.image.startsWith('data:')) {
-           uploadedImagePath = await uploadToGradioSpace(input.image, spaceInfo.space);
-        } else if (input.image && input.image.startsWith('http')) {
-           uploadedImagePath = input.image; // Use URL directly
+        // /image_to_video expects input_image_filepath as a Gradio ImageData object {path|url, meta}
+        let imageData = null;
+        if (input.image) {
+          if (input.image.startsWith('data:')) {
+            // Upload image to the space first, then wrap as ImageData
+            const uploadedPath = await uploadToGradioSpace(input.image, spaceInfo.space);
+            const spaceUrl = `https://${spaceInfo.space.replace('/', '-').toLowerCase()}.hf.space`;
+            const imageUrl = uploadedPath.startsWith('http')
+              ? uploadedPath
+              : `${spaceUrl}/file=${uploadedPath.startsWith('/') ? uploadedPath : '/' + uploadedPath}`;
+            imageData = { url: imageUrl, path: null, meta: { _type: 'gradio.FileData' } };
+          } else if (input.image.startsWith('http')) {
+            imageData = { url: input.image, path: null, meta: { _type: 'gradio.FileData' } };
+          }
         }
 
-        const hfDuration = Math.min(8.5, Math.max(1, input.duration || 4));
+        const hfDuration = Math.min(8.5, Math.max(0.3, input.duration || 4));
         const loopPrompt = input.loop ? ' seamlessly looping, perfect loop' : '';
         args = [
           (input.prompt || 'Animate this image') + loopPrompt, // prompt
           'worst quality, inconsistent motion, blurry, jittery, distorted', // negative_prompt
-          uploadedImagePath,  // input_image_filepath
+          imageData,          // input_image_filepath (ImageData object)
           null,               // input_video_filepath
           512,                // height_ui
           704,                // width_ui
           'image-to-video',   // mode
-          hfDuration,         // duration_ui (user-selected)
+          hfDuration,         // duration_ui (user-selected, 0.3–8.5)
           9,                  // ui_frames_to_use
           42,                 // seed_ui
           true,               // randomize_seed
-          3,                  // ui_guidance_scale
+          1,                  // ui_guidance_scale (space default is 1 for i2v)
           true                // improve_texture_flag
         ];
         break;
       }
+
 
       case 'text-to-video-cog':
         // CogVideoX text-to-video
@@ -320,9 +330,18 @@ export default async function handler(req, res) {
       if (!item) return null;
       if (typeof item === 'string') {
         if (item.startsWith('http') || item.startsWith('data:')) return item;
-        const normalizedSpace = space.replace('/', '-').toLowerCase();
-        const cleanPath = item.startsWith('/') ? item : '/' + item;
-        return `https://${normalizedSpace}.hf.space/file=${cleanPath}`;
+        // bare file paths (gradio tmp paths for images/videos)
+        if (item.match(/\.(mp4|webm|mov|gif|jpg|jpeg|png|webp)$/i)) {
+          const normalizedSpace = space.replace('/', '-').toLowerCase();
+          const cleanPath = item.startsWith('/') ? item : '/' + item;
+          return `https://${normalizedSpace}.hf.space/file=${cleanPath}`;
+        }
+        if (item.includes('/') && item.length > 4) {
+          const normalizedSpace = space.replace('/', '-').toLowerCase();
+          const cleanPath = item.startsWith('/') ? item : '/' + item;
+          return `https://${normalizedSpace}.hf.space/file=${cleanPath}`;
+        }
+        return null; // likely a label/status string, skip it
       }
       if (Array.isArray(item)) {
         for (const subItem of item) {
@@ -332,12 +351,15 @@ export default async function handler(req, res) {
         return null;
       }
       if (typeof item === 'object') {
+        // Check most specific/reliable keys first
         if (item.url) return resolveGradioUrl(item.url, space);
+        if (item.video) return resolveGradioUrl(item.video, space);
         if (item.path) return resolveGradioUrl(item.path, space);
         if (item.name) return resolveGradioUrl(item.name, space);
         if (item.file) return resolveGradioUrl(item.file, space);
         if (item.image) return resolveGradioUrl(item.image, space);
         if (item.value) return resolveGradioUrl(item.value, space);
+        if (item.data) return resolveGradioUrl(item.data, space);
       }
       return null;
     };
