@@ -35,7 +35,7 @@ import photoRestored from './assets/photo_restored.png';
 import videoFrame from './assets/video_frame.png';
 import avatarLipsync from './assets/avatar_lipsync.png';
 import AgentPanel from './components/AgentPanel';
-import SJSplashScreen from './SJSplashScreen.tsx';
+import SJSplashScreen from './SJSplashScreen';
 
 // Compress a base64 data URI to max 1024px wide, JPEG quality 0.8, to avoid Vercel's 4.5MB body limit
 const compressImageDataUri = (dataUri, maxDim = 1024, quality = 0.8) => new Promise((resolve, reject) => {
