@@ -113,38 +113,54 @@ export default function SJSplashScreen({ onFinished, duration = 2800 }: SJSplash
           width: '90%'
         }}
       >
-        {/* Animated Brand Logo */}
-        <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        {/* Animated 3D Rotating SJ Logo */}
+        <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', perspective: '800px', width: '120px', height: '120px' }}>
+          {/* Outer Rotating Orbit Ring 1 */}
+          <div
+            style={{
+              position: 'absolute',
+              width: '118px',
+              height: '118px',
+              borderRadius: '34px',
+              border: '2px dashed rgba(6, 182, 212, 0.7)',
+              animation: 'sjSpinClockwise 8s linear infinite',
+              boxShadow: '0 0 15px rgba(6, 182, 212, 0.3)'
+            }}
+          />
+          {/* Outer Rotating Orbit Ring 2 (Counter-Clockwise) */}
+          <div
+            style={{
+              position: 'absolute',
+              width: '102px',
+              height: '102px',
+              borderRadius: '28px',
+              border: '2px dotted rgba(139, 92, 246, 0.8)',
+              animation: 'sjSpinCounter 12s linear infinite'
+            }}
+          />
+
+          {/* Central 3D Rotating SJ Emblem */}
           <div
             style={{
               width: '84px',
               height: '84px',
               borderRadius: '22px',
-              background: 'linear-gradient(135deg, #8b5cf6 0%, #06b6d4 100%)',
+              background: 'linear-gradient(135deg, #8b5cf6 0%, #3b82f6 50%, #06b6d4 100%)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              fontSize: '2.8rem',
+              fontSize: '2.4rem',
               fontWeight: 900,
               color: '#ffffff',
-              boxShadow: '0 0 35px rgba(139, 92, 246, 0.6), inset 0 2px 4px rgba(255, 255, 255, 0.4)',
-              textShadow: '0 2px 8px rgba(0, 0, 0, 0.3)',
-              transform: 'rotate(-3deg)'
+              boxShadow: '0 0 40px rgba(139, 92, 246, 0.7), inset 0 2px 4px rgba(255, 255, 255, 0.5)',
+              textShadow: '0 2px 10px rgba(0, 0, 0, 0.5)',
+              animation: 'sj3DRotate 6s ease-in-out infinite',
+              transformStyle: 'preserve-3d',
+              letterSpacing: '-1px'
             }}
           >
-            7
+            SJ
           </div>
-          {/* Spinner Ring */}
-          <div
-            style={{
-              position: 'absolute',
-              width: '104px',
-              height: '104px',
-              borderRadius: '28px',
-              border: '2px dashed rgba(6, 182, 212, 0.6)',
-              animation: 'sjSpin 10s linear infinite'
-            }}
-          />
         </div>
 
         {/* Brand Header */}
@@ -234,9 +250,20 @@ export default function SJSplashScreen({ onFinished, duration = 2800 }: SJSplash
           0% { transform: scale(0.9) translate(-10px, -10px); opacity: 0.5; }
           100% { transform: scale(1.1) translate(10px, 10px); opacity: 0.9; }
         }
-        @keyframes sjSpin {
+        @keyframes sjSpinClockwise {
           0% { transform: rotate(0deg); }
           100% { transform: rotate(360deg); }
+        }
+        @keyframes sjSpinCounter {
+          0% { transform: rotate(360deg); }
+          100% { transform: rotate(0deg); }
+        }
+        @keyframes sj3DRotate {
+          0% { transform: rotateY(0deg) rotateX(0deg) scale(1); }
+          25% { transform: rotateY(180deg) rotateX(10deg) scale(1.05); }
+          50% { transform: rotateY(360deg) rotateX(0deg) scale(1); }
+          75% { transform: rotateY(180deg) rotateX(-10deg) scale(1.05); }
+          100% { transform: rotateY(0deg) rotateX(0deg) scale(1); }
         }
       `}</style>
     </div>
