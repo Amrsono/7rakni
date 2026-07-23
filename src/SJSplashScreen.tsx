@@ -55,7 +55,7 @@ export default function SJSplashScreen({ onFinished, duration = 2800 }: SJSplash
         width: '100vw',
         height: '100vh',
         backgroundColor: '#090a0f',
-        backgroundImage: 'radial-gradient(circle at 50% 40%, rgba(139, 92, 246, 0.15) 0%, rgba(6, 182, 212, 0.08) 40%, rgba(9, 10, 15, 0.98) 80%)',
+        backgroundImage: 'radial-gradient(circle at 50% 40%, rgba(168, 85, 247, 0.18) 0%, rgba(6, 182, 212, 0.1) 40%, rgba(9, 10, 15, 0.98) 80%)',
         zIndex: 99999,
         display: 'flex',
         flexDirection: 'column',
@@ -74,22 +74,22 @@ export default function SJSplashScreen({ onFinished, duration = 2800 }: SJSplash
       <div
         style={{
           position: 'absolute',
-          width: '500px',
-          height: '500px',
+          width: '550px',
+          height: '550px',
           borderRadius: '50%',
-          background: 'radial-gradient(circle, rgba(139, 92, 246, 0.25) 0%, rgba(0, 0, 0, 0) 70%)',
-          filter: 'blur(60px)',
+          background: 'radial-gradient(circle, rgba(168, 85, 247, 0.3) 0%, rgba(0, 0, 0, 0) 70%)',
+          filter: 'blur(70px)',
           animation: 'sjPulse 4s infinite alternate ease-in-out'
         }}
       />
       <div
         style={{
           position: 'absolute',
-          width: '400px',
-          height: '400px',
+          width: '450px',
+          height: '450px',
           borderRadius: '50%',
-          background: 'radial-gradient(circle, rgba(6, 182, 212, 0.2) 0%, rgba(0, 0, 0, 0) 70%)',
-          filter: 'blur(50px)',
+          background: 'radial-gradient(circle, rgba(6, 182, 212, 0.25) 0%, rgba(0, 0, 0, 0) 70%)',
+          filter: 'blur(60px)',
           animation: 'sjPulse 3s infinite alternate-reverse ease-in-out'
         }}
       />
@@ -103,63 +103,70 @@ export default function SJSplashScreen({ onFinished, duration = 2800 }: SJSplash
           flexDirection: 'column',
           alignItems: 'center',
           gap: '28px',
-          padding: '40px',
+          padding: '44px 40px',
           borderRadius: '24px',
-          background: 'rgba(15, 23, 42, 0.45)',
-          backdropFilter: 'blur(16px)',
-          border: '1px solid rgba(255, 255, 255, 0.1)',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5), inset 0 1px 1px rgba(255, 255, 255, 0.15)',
+          background: 'rgba(15, 23, 42, 0.55)',
+          backdropFilter: 'blur(20px)',
+          border: '1px solid rgba(255, 255, 255, 0.12)',
+          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.6), inset 0 1px 1px rgba(255, 255, 255, 0.2)',
           maxWidth: '440px',
           width: '90%'
         }}
       >
-        {/* Animated 3D Rotating SJ Logo */}
-        <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', perspective: '800px', width: '120px', height: '120px' }}>
-          {/* Outer Rotating Orbit Ring 1 */}
+        {/* Animated 3D Continuous Rotating SJ Logo Emblem */}
+        <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', perspective: '1000px', width: '130px', height: '130px' }}>
+          {/* Outer Orbit Ring 1 (Clockwise) */}
           <div
             style={{
               position: 'absolute',
-              width: '118px',
-              height: '118px',
-              borderRadius: '34px',
-              border: '2px dashed rgba(6, 182, 212, 0.7)',
-              animation: 'sjSpinClockwise 8s linear infinite',
-              boxShadow: '0 0 15px rgba(6, 182, 212, 0.3)'
+              width: '124px',
+              height: '124px',
+              borderRadius: '36px',
+              border: '2px dashed rgba(6, 182, 212, 0.8)',
+              animation: 'sjSpinClockwise 7s linear infinite',
+              boxShadow: '0 0 20px rgba(6, 182, 212, 0.4)'
             }}
           />
-          {/* Outer Rotating Orbit Ring 2 (Counter-Clockwise) */}
+          {/* Outer Orbit Ring 2 (Counter-Clockwise) */}
           <div
             style={{
               position: 'absolute',
-              width: '102px',
-              height: '102px',
-              borderRadius: '28px',
-              border: '2px dotted rgba(139, 92, 246, 0.8)',
-              animation: 'sjSpinCounter 12s linear infinite'
+              width: '108px',
+              height: '108px',
+              borderRadius: '30px',
+              border: '2px dotted rgba(168, 85, 247, 0.85)',
+              animation: 'sjSpinCounter 10s linear infinite'
             }}
           />
 
-          {/* Central 3D Rotating SJ Emblem */}
+          {/* Central 3D Spinning SJ Logo Badge */}
           <div
             style={{
-              width: '84px',
-              height: '84px',
-              borderRadius: '22px',
-              background: 'linear-gradient(135deg, #8b5cf6 0%, #3b82f6 50%, #06b6d4 100%)',
+              width: '90px',
+              height: '90px',
+              borderRadius: '24px',
+              background: 'linear-gradient(135deg, #a855f7 0%, #3b82f6 50%, #06b6d4 100%)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              fontSize: '2.4rem',
-              fontWeight: 900,
-              color: '#ffffff',
-              boxShadow: '0 0 40px rgba(139, 92, 246, 0.7), inset 0 2px 4px rgba(255, 255, 255, 0.5)',
-              textShadow: '0 2px 10px rgba(0, 0, 0, 0.5)',
-              animation: 'sj3DRotate 6s ease-in-out infinite',
-              transformStyle: 'preserve-3d',
-              letterSpacing: '-1px'
+              boxShadow: '0 0 45px rgba(168, 85, 247, 0.8), inset 0 2px 6px rgba(255, 255, 255, 0.6)',
+              animation: 'sj3DSpinContinuous 4s linear infinite',
+              transformStyle: 'preserve-3d'
             }}
           >
-            SJ
+            {/* Front & Back SJ text */}
+            <span
+              style={{
+                fontSize: '2.6rem',
+                fontWeight: 900,
+                color: '#ffffff',
+                textShadow: '0 2px 12px rgba(0, 0, 0, 0.6), 0 0 20px rgba(255, 255, 255, 0.8)',
+                letterSpacing: '-1.5px',
+                fontFamily: "'Inter', sans-serif"
+              }}
+            >
+              SJ
+            </span>
           </div>
         </div>
 
@@ -180,11 +187,11 @@ export default function SJSplashScreen({ onFinished, duration = 2800 }: SJSplash
           </h1>
           <p
             style={{
-              fontSize: '0.88rem',
+              fontSize: '0.85rem',
               color: 'rgba(255, 255, 255, 0.6)',
               margin: '6px 0 0 0',
-              fontWeight: 500,
-              letterSpacing: '0.05em',
+              fontWeight: 600,
+              letterSpacing: '0.08em',
               textTransform: 'uppercase'
             }}
           >
@@ -209,10 +216,10 @@ export default function SJSplashScreen({ onFinished, duration = 2800 }: SJSplash
               style={{
                 width: `${progress}%`,
                 height: '100%',
-                background: 'linear-gradient(90deg, #8b5cf6 0%, #06b6d4 100%)',
+                background: 'linear-gradient(90deg, #a855f7 0%, #06b6d4 100%)',
                 borderRadius: '999px',
                 transition: 'width 0.1s ease-out',
-                boxShadow: '0 0 12px rgba(6, 182, 212, 0.8)'
+                boxShadow: '0 0 14px rgba(6, 182, 212, 0.9)'
               }}
             />
           </div>
@@ -227,7 +234,7 @@ export default function SJSplashScreen({ onFinished, duration = 2800 }: SJSplash
         <button
           onClick={handleSkip}
           style={{
-            marginTop: '8px',
+            marginTop: '4px',
             background: 'transparent',
             border: 'none',
             color: 'rgba(255, 255, 255, 0.4)',
@@ -238,7 +245,7 @@ export default function SJSplashScreen({ onFinished, duration = 2800 }: SJSplash
             transition: 'all 0.2s',
             fontWeight: 500
           }}
-          onMouseEnter={(e) => (e.currentTarget.style.color = 'rgba(255, 255, 255, 0.8)')}
+          onMouseEnter={(e) => (e.currentTarget.style.color = 'rgba(255, 255, 255, 0.85)')}
           onMouseLeave={(e) => (e.currentTarget.style.color = 'rgba(255, 255, 255, 0.4)')}
         >
           Skip Intro &rarr;
@@ -258,12 +265,10 @@ export default function SJSplashScreen({ onFinished, duration = 2800 }: SJSplash
           0% { transform: rotate(360deg); }
           100% { transform: rotate(0deg); }
         }
-        @keyframes sj3DRotate {
-          0% { transform: rotateY(0deg) rotateX(0deg) scale(1); }
-          25% { transform: rotateY(180deg) rotateX(10deg) scale(1.05); }
-          50% { transform: rotateY(360deg) rotateX(0deg) scale(1); }
-          75% { transform: rotateY(180deg) rotateX(-10deg) scale(1.05); }
-          100% { transform: rotateY(0deg) rotateX(0deg) scale(1); }
+        @keyframes sj3DSpinContinuous {
+          0% { transform: rotateY(0deg) rotateX(5deg); }
+          50% { transform: rotateY(180deg) rotateX(-5deg); }
+          100% { transform: rotateY(360deg) rotateX(5deg); }
         }
       `}</style>
     </div>
