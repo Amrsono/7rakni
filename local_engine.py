@@ -12,6 +12,7 @@ import base64
 import random
 import asyncio
 import subprocess
+import requests
 from io import BytesIO
 from typing import Optional, List, Dict, Any
 
@@ -201,27 +202,52 @@ def render_local_video_file(prompt: str, style: str, duration: int, camera_moves
     style_suffix = STYLE_MODIFIERS.get(style or "Cinematic", "")
     full_prompt = (prompt or "cinematic scene") + style_suffix
     
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8'
+    }
+    
+    # Helper to download prompt image reliably
+    def download_keyframe(prompt_str, seed_val):
+        url = f"https://image.pollinations.ai/prompt/{urllib.parse.quote(prompt_str)}?width={w}&height={h}&nologo=true&seed={seed_val}"
+        try:
+            resp = requests.get(url, headers=headers, timeout=25)
+            if resp.status_code == 200 and len(resp.content) > 1000:
+                return Image.open(BytesIO(resp.content)).convert("RGB").resize((w, h))
+        except Exception as e:
+            print(f"[WARN] Keyframe download error: {e}")
+        return None
+
     # Download or generate keyframe images
-    try:
-        if input_image_base64 and input_image_base64.startswith("data:"):
+    base_imgA = None
+    if input_image_base64 and input_image_base64.startswith("data:"):
+        try:
             img_data = base64.b64decode(input_image_base64.split(",")[1])
             base_imgA = Image.open(BytesIO(img_data)).convert("RGB").resize((w, h))
-        else:
-            seed1 = random.randint(100000, 999999999)
-            url1 = f"https://image.pollinations.ai/prompt/{urllib.parse.quote(full_prompt)}?width={w}&height={h}&nologo=true&seed={seed1}"
-            req1 = urllib.request.Request(url1, headers={'User-Agent': '7rakni/2.0'})
-            base_imgA = Image.open(BytesIO(urllib.request.urlopen(req1, timeout=12).read())).convert("RGB").resize((w, h))
-    except Exception as e:
-        base_imgA = Image.new("RGB", (w, h), color=(20, 25, 45))
-        draw = ImageDraw.Draw(base_imgA)
-        draw.text((w//4, h//2), f"7rakni: {prompt}", fill=(255, 255, 255))
-        
-    try:
-        seed2 = random.randint(100000, 999999999)
-        url2 = f"https://image.pollinations.ai/prompt/{urllib.parse.quote(full_prompt + ', dynamic motion action shot, fluid cinematic movement')}?width={w}&height={h}&nologo=true&seed={seed2}"
-        req2 = urllib.request.Request(url2, headers={'User-Agent': '7rakni/2.0'})
-        base_imgB = Image.open(BytesIO(urllib.request.urlopen(req2, timeout=12).read())).convert("RGB").resize((w, h))
-    except Exception as e:
+        except Exception:
+            pass
+
+    if base_imgA is None:
+        seed1 = random.randint(100000, 999999999)
+        base_imgA = download_keyframe(full_prompt, seed1)
+
+    seed2 = random.randint(100000, 999999999)
+    base_imgB = download_keyframe(full_prompt + ', dynamic action motion shot, fluid cinematic movement', seed2)
+
+    if base_imgA is None and base_imgB is not None:
+        base_imgA = base_imgB.copy()
+    elif base_imgB is None and base_imgA is not None:
+        base_imgB = base_imgA.copy()
+    elif base_imgA is None and base_imgB is None:
+        # Ultimate high-quality procedural gradient baseline if offline
+        base_imgA = Image.new("RGB", (w, h), color=(15, 23, 42))
+        drawA = ImageDraw.Draw(base_imgA)
+        for y_idx in range(h):
+            ratio = y_idx / h
+            r = int(15 + ratio * 80)
+            g = int(23 + ratio * 120)
+            b = int(42 + ratio * 180)
+            drawA.line([(0, y_idx), (w, y_idx)], fill=(r, g, b))
         base_imgB = base_imgA.copy()
 
     # Pre-render particle field
