@@ -4352,6 +4352,58 @@ function SettingsPanel({
         </div>
       </form>
 
+      {/* Koks instructions for Apple Silicon Mac Users */}
+      <div className="glass-panel" style={{ padding: '24px', marginBottom: '24px', border: '1px solid rgba(139, 92, 246, 0.3)', background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.05) 0%, rgba(6, 182, 212, 0.05) 100%)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <span style={{ fontSize: '1.4rem' }}>🍎</span>
+            <div>
+              <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: '700', fontSize: '1.1rem', margin: 0, color: '#ffffff' }}>
+                Koks instructions
+              </h3>
+              <p style={{ margin: '2px 0 0 0', fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
+                Option 2: Run Locally on Apple Silicon Mac (M1 / M2 / M3 / M4 GPU &amp; Neural Engine)
+              </p>
+            </div>
+          </div>
+          <span style={{ fontSize: '0.7rem', padding: '3px 10px', background: 'rgba(16,185,129,0.15)', color: '#10b981', borderRadius: '20px', border: '1px solid rgba(16,185,129,0.3)', fontWeight: 600 }}>
+            Apple Silicon Ready
+          </span>
+        </div>
+
+        <p style={{ fontSize: '0.85rem', color: 'rgba(255,255,255,0.8)', lineHeight: 1.6, marginBottom: '14px' }}>
+          If another person is using 7rakni on an Apple laptop (MacBook / Mac Mini / iMac), they can run all AI video and image rendering 100% locally using their Mac's unified memory and Apple Metal (MPS) GPU accelerator:
+        </p>
+
+        <div style={{ position: 'relative', background: '#0a0d14', borderRadius: '10px', padding: '16px', border: '1px solid rgba(255,255,255,0.1)', marginBottom: '16px', fontFamily: 'monospace', fontSize: '0.82rem', color: '#38bdf8' }}>
+          <pre style={{ margin: 0, whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>
+{`# 1. Clone the repository on your Mac
+git clone https://github.com/Amrsono/7rakni.git
+cd 7rakni
+
+# 2. Make the macOS launcher executable & start the engine
+chmod +x start-local-mac.sh
+./start-local-mac.sh`}
+          </pre>
+          <button
+            type="button"
+            onClick={() => {
+              navigator.clipboard.writeText("git clone https://github.com/Amrsono/7rakni.git\ncd 7rakni\nchmod +x start-local-mac.sh\n./start-local-mac.sh");
+              alert("Koks instructions commands copied to clipboard!");
+            }}
+            style={{ position: 'absolute', top: '10px', right: '10px', padding: '4px 10px', fontSize: '0.72rem', background: 'rgba(255,255,255,0.1)', border: '1px solid rgba(255,255,255,0.2)', borderRadius: '6px', color: '#fff', cursor: 'pointer' }}
+          >
+            Copy Commands
+          </button>
+        </div>
+
+        <ol style={{ paddingLeft: '20px', margin: 0, fontSize: '0.82rem', color: 'rgba(255,255,255,0.75)', lineHeight: 1.7 }}>
+          <li>Open the <b>Terminal</b> app on your Mac and paste the commands above.</li>
+          <li>The script will automatically install required dependencies and launch the local engine with Apple Metal (MPS) acceleration on <code>http://127.0.0.1:8000</code>.</li>
+          <li>Open this Vercel site on your Mac—it will instantly detect your Apple Silicon hardware and render all 8s MP4 videos, images, and face swaps locally with zero API cost!</li>
+        </ol>
+      </div>
+
       {/* Gemini Settings Form */}
       <form className="glass-panel" onSubmit={handleSaveGemini} style={{ padding: '24px', display: 'flex', flexDirection: 'column', gap: '20px', marginBottom: '24px' }}>
         <h3 style={{ fontFamily: 'var(--font-display)', fontWeight: '600', fontSize: '1.05rem', margin: 0 }}>Google Gemini Configuration</h3>
