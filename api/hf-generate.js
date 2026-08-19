@@ -152,9 +152,19 @@ export default async function handler(req, res) {
 
     // Build arguments based on the task type
     switch (type) {
-      case 'text-to-video':
+      case 'text-to-video': {
+        let finalPrompt = input.prompt || 'A cinematic video';
+        const cameraOpts = [];
+        if (input.cameraPan && input.cameraPan !== 'none') cameraOpts.push(`camera pan ${input.cameraPan}`);
+        if (input.cameraTilt && input.cameraTilt !== 'none') cameraOpts.push(`camera tilt ${input.cameraTilt}`);
+        if (input.cameraZoom && input.cameraZoom !== 'none') cameraOpts.push(`camera zoom ${input.cameraZoom}`);
+        if (input.cameraRoll && input.cameraRoll !== 'none') cameraOpts.push(`camera roll ${input.cameraRoll}`);
+        if (cameraOpts.length > 0) {
+            finalPrompt += `, cinematic camera movement: ${cameraOpts.join(', ')}`;
+        }
+        
         args = [
-          input.prompt,       // prompt
+          finalPrompt,        // prompt
           'worst quality, inconsistent motion, blurry, jittery, distorted', // negative_prompt
           null,               // input_image_filepath
           null,               // input_video_filepath
@@ -169,6 +179,7 @@ export default async function handler(req, res) {
           true                // improve_texture_flag
         ];
         break;
+      }
 
       case 'image-to-video': {
         // Use handle_file() — the @gradio/client uploads the Blob and passes correct FileData
@@ -177,8 +188,19 @@ export default async function handler(req, res) {
 
         const hfDuration = Math.min(8.5, Math.max(0.3, input.duration || 4));
         const loopPrompt = input.loop ? ' seamlessly looping, perfect loop' : '';
+        let finalPrompt = (input.prompt || 'Animate this image') + loopPrompt;
+        
+        const cameraOpts = [];
+        if (input.cameraPan && input.cameraPan !== 'none') cameraOpts.push(`camera pan ${input.cameraPan}`);
+        if (input.cameraTilt && input.cameraTilt !== 'none') cameraOpts.push(`camera tilt ${input.cameraTilt}`);
+        if (input.cameraZoom && input.cameraZoom !== 'none') cameraOpts.push(`camera zoom ${input.cameraZoom}`);
+        if (input.cameraRoll && input.cameraRoll !== 'none') cameraOpts.push(`camera roll ${input.cameraRoll}`);
+        if (cameraOpts.length > 0) {
+            finalPrompt += `, cinematic camera movement: ${cameraOpts.join(', ')}`;
+        }
+
         args = [
-          (input.prompt || 'Animate this image') + loopPrompt, // prompt
+          finalPrompt, // prompt
           'worst quality, inconsistent motion, blurry, jittery, distorted', // negative_prompt
           imageFileHandle,    // input_image_filepath — handled by Gradio client
           null,               // input_video_filepath

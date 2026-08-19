@@ -110,16 +110,37 @@ export default async function handler(req, res) {
       case 'omni-gen': {
         const refImage = input.image || (input.slots && input.slots.find(Boolean)?.preview);
         if (refImage) {
-          modelOwner = 'vector-space';
-          modelName = 'omni-gen';
+          modelOwner = 'vectorspacelab';
+          modelName = 'omnigen';
           modelInput = {
             prompt: input.prompt,
-            input_images: [refImage],
             height: 1024,
             width: 1024,
             guidance_scale: 2.5,
             inference_steps: 50
           };
+          
+          const slots = input.slots ? input.slots.filter(Boolean) : [];
+          let finalPrompt = input.prompt || 'A photo of';
+          
+          if (slots.length > 0) {
+            if (slots[0]) {
+              modelInput.img1 = slots[0].preview;
+              if (!finalPrompt.includes('<|image_1|>')) finalPrompt += ' <img><|image_1|></img>';
+            }
+            if (slots[1]) {
+              modelInput.img2 = slots[1].preview;
+              if (!finalPrompt.includes('<|image_2|>')) finalPrompt += ' <img><|image_2|></img>';
+            }
+            if (slots[2]) {
+              modelInput.img3 = slots[2].preview;
+              if (!finalPrompt.includes('<|image_3|>')) finalPrompt += ' <img><|image_3|></img>';
+            }
+          } else {
+            modelInput.img1 = refImage;
+            if (!finalPrompt.includes('<|image_1|>')) finalPrompt += ' <img><|image_1|></img>';
+          }
+          modelInput.prompt = finalPrompt;
         } else {
           modelOwner = 'black-forest-labs';
           modelName = 'flux-schnell';
@@ -188,6 +209,26 @@ export default async function handler(req, res) {
         };
         break;
 
+      case 'voice-clone':
+        modelOwner = 'lucataco';
+        modelName = 'xtts-v2';
+        modelInput = {
+          text: input.prompt,
+          language: input.language || 'en',
+          speaker: input.speaker || 'https://replicate.delivery/pbxt/Jt79w0xsT64R1JsiJ0AQ5Kp9DIRtZdTW5jwqwicDd3UDTrJX/male.wav',
+          cleanup_voice: true
+        };
+        break;
+
+      case 'sfx':
+        modelOwner = 'meta';
+        modelName = 'audiogen';
+        modelInput = {
+          prompt: input.prompt,
+          duration: input.duration || 5
+        };
+        break;
+
       case 'image-to-video': {
         let uploadedImagePath = input.image;
         if (input.image && input.image.startsWith('data:')) {
@@ -225,6 +266,24 @@ export default async function handler(req, res) {
         };
         break;
 
+      case 'faceswap':
+        modelOwner = 'zsxkib';
+        modelName = 'liveportrait';
+        // zsxkib/liveportrait inputs: driving_video (target), source_image (face)
+        // Actually wait, LivePortrait drives a source image using a driving video. 
+        // If we want to replace the face IN the target video, it's a bit different. 
+        // Wait, face swapping is FaceFusion, not LivePortrait. 
+        // LivePortrait: animate a static face with a video of a person talking. 
+        // FaceFusion (or similar): swap a face onto a video.
+        // Let's use `lucataco/faceswap` or `fofr/face-swap`.
+        modelOwner = 'lucataco';
+        modelName = 'faceswap';
+        modelInput = {
+          target_video: input.video,
+          swap_image: input.image
+        };
+        break;
+
       case 'tts':
         modelOwner = 'suno-ai';
         modelName = 'bark';
@@ -239,11 +298,21 @@ export default async function handler(req, res) {
         const duration = input.duration || 8;
         // Wan 2.1 frame count formula: 16fps * duration + 1, capped at 161 (10s)
         const frames = Math.min(161, 16 * duration + 1);
+        
+        let finalPrompt = input.prompt || 'A cinematic video';
+        const cameraOpts = [];
+        if (input.cameraPan && input.cameraPan !== 'none') cameraOpts.push(`camera pan ${input.cameraPan}`);
+        if (input.cameraTilt && input.cameraTilt !== 'none') cameraOpts.push(`camera tilt ${input.cameraTilt}`);
+        if (input.cameraZoom && input.cameraZoom !== 'none') cameraOpts.push(`camera zoom ${input.cameraZoom}`);
+        if (input.cameraRoll && input.cameraRoll !== 'none') cameraOpts.push(`camera roll ${input.cameraRoll}`);
+        if (cameraOpts.length > 0) {
+            finalPrompt += `, cinematic camera movement: ${cameraOpts.join(', ')}`;
+        }
 
         modelOwner = 'wan-video';
         modelName = 'wan-2.1-1.3b';
         modelInput = {
-          prompt: input.prompt,
+          prompt: finalPrompt,
           frame_num: frames,
           resolution: '480p',
           aspect_ratio: (input.aspectRatio === '16:9' || input.aspectRatio === '9:16' || input.aspectRatio === '1:1') ? input.aspectRatio : '16:9',

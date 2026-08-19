@@ -26,3 +26,5 @@ dist-ssr
 .vercel
 .env
 .env.production
+local_outputs/
+*.mp4
