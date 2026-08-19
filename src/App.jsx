@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Video,
   Image as ImageIcon,
@@ -61,6 +61,9 @@ const compressImageDataUri = (dataUri, maxDim = 1024, quality = 0.8) => new Prom
 
 export default function App() {
   const [showSplash, setShowSplash] = useState(true);
+  const handleSplashFinished = useCallback(() => {
+    setShowSplash(false);
+  }, []);
   const [activeTab, setActiveTab] = useState('text-to-video');
   const [theme, setTheme] = useState(localStorage.getItem('7rakni_theme') || 'dark');
   const [executionMode, setExecutionMode] = useState(localStorage.getItem('7rakni_execution_mode') || 'local');
@@ -1089,7 +1092,7 @@ export default function App() {
   return (
     <>
       {showSplash && (
-        <SJSplashScreen onFinished={() => setShowSplash(false)} />
+        <SJSplashScreen onFinished={handleSplashFinished} />
       )}
       <div className="app-container">
       {/* Sidebar - Desktop only */}

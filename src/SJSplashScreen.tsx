@@ -1,17 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 
 interface SJSplashScreenProps {
   onFinished?: () => void;
   duration?: number;
 }
 
-export default function SJSplashScreen({ onFinished, duration = 2800 }: SJSplashScreenProps) {
+export default function SJSplashScreen({ onFinished, duration = 2000 }: SJSplashScreenProps) {
   const [progress, setProgress] = useState(0);
   const [statusText, setStatusText] = useState('Initializing 7rakni Studio...');
   const [isFading, setIsFading] = useState(false);
+  const onFinishedRef = useRef(onFinished);
+  onFinishedRef.current = onFinished;
 
   useEffect(() => {
     const startTime = Date.now();
+    let hasCompleted = false;
+
     const interval = setInterval(() => {
       const elapsed = Date.now() - startTime;
       const pct = Math.min(100, Math.floor((elapsed / duration) * 100));
@@ -27,23 +31,39 @@ export default function SJSplashScreen({ onFinished, duration = 2800 }: SJSplash
         setStatusText('Ready! Welcome to 7rakni');
       }
 
-      if (pct >= 100) {
+      if (pct >= 100 && !hasCompleted) {
+        hasCompleted = true;
         clearInterval(interval);
         setIsFading(true);
         setTimeout(() => {
-          if (onFinished) onFinished();
-        }, 500);
+          if (onFinishedRef.current) onFinishedRef.current();
+        }, 300);
       }
-    }, 40);
+    }, 30);
 
-    return () => clearInterval(interval);
-  }, [duration, onFinished]);
+    // Guaranteed fallback timeout
+    const fallbackTimer = setTimeout(() => {
+      if (!hasCompleted) {
+        hasCompleted = true;
+        clearInterval(interval);
+        setIsFading(true);
+        setTimeout(() => {
+          if (onFinishedRef.current) onFinishedRef.current();
+        }, 300);
+      }
+    }, duration + 500);
+
+    return () => {
+      clearInterval(interval);
+      clearTimeout(fallbackTimer);
+    };
+  }, [duration]);
 
   const handleSkip = () => {
     setIsFading(true);
     setTimeout(() => {
-      if (onFinished) onFinished();
-    }, 300);
+      if (onFinishedRef.current) onFinishedRef.current();
+    }, 150);
   };
 
   return (
