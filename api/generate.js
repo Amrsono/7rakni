@@ -230,24 +230,16 @@ export default async function handler(req, res) {
         break;
 
       case 'image-to-video': {
-        let uploadedImagePath = input.image;
-        if (input.image && input.image.startsWith('data:')) {
-          uploadedImagePath = await uploadToGradioSpace(input.image, 'Lightricks/ltx-video-distilled');
-          if (!uploadedImagePath.startsWith('http')) {
-            uploadedImagePath = `https://lightricks-ltx-video-distilled.hf.space/file=${uploadedImagePath}`;
-          }
-        }
-
         const vidDuration = Math.min(8, Math.max(2, input.duration || 4));
-        const vidFrames = Math.round(vidDuration * 6); // SVD runs at ~6fps, scale frames by duration
+        const vidFrames = Math.round(vidDuration * 6); // SVD runs at ~6fps
 
         modelOwner = 'stability-ai';
         modelName = 'stable-video-diffusion';
         modelInput = {
-          input_image: uploadedImagePath,
+          input_image: input.image,
           video_length: vidFrames <= 14 ? '14_frames_with_svd' : '25_frames_with_svd_xt',
           sizing: 'keep_input_size',
-          motion_bucket_id: input.motion || 127,
+          motion_bucket_id: Math.max(1, Math.min(255, Math.round((input.motion || 50) * 2.55))),
           fps: 6,
           ...(input.loop ? { loop: true } : {})
         };

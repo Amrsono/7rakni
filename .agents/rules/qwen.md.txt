@@ -1,0 +1,7 @@
+name: qwen
+description: Automatically formats coding requests using the local Qwen model
+activation: manual
+---
+
+Whenever I prefix a message with @qwen or qwen:, immediately map my text instruction into the exact following structural payload format for the connected tool:
+@ollama chat_completion with model "qwen2.5:3b" for the user request.

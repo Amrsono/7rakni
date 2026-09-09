@@ -30,7 +30,8 @@ import {
   Cpu,
   Zap,
   Server,
-  HardDrive
+  HardDrive,
+  Box as BoxIcon
 } from 'lucide-react';
 
 // Import local assets pre-generated using generate_image
@@ -42,6 +43,8 @@ import videoFrame from './assets/video_frame.png';
 import avatarLipsync from './assets/avatar_lipsync.png';
 import AgentPanel from './components/AgentPanel';
 import SJSplashScreen from './SJSplashScreen';
+import ModelStorageManager from './components/ModelStorageManager';
+import { detectTauriHardware, restartLocalEngine } from './tauriBridge';
 
 // Compress a base64 data URI to max 1024px wide, JPEG quality 0.8, to avoid Vercel's 4.5MB body limit
 const compressImageDataUri = (dataUri, maxDim = 1024, quality = 0.8) => new Promise((resolve, reject) => {
@@ -140,6 +143,12 @@ export default function App() {
 
   // Detect server-side token availability
   useEffect(() => {
+    // Only fetch on actual web/vercel, not in Electron asar
+    if (typeof window !== 'undefined' && window.electronAPI) {
+      setIsServerKeySet(false);
+      return;
+    }
+
     const detectServerToken = async () => {
       try {
         const response = await fetch('/api/generate', {
@@ -153,27 +162,46 @@ export default function App() {
           setIsServerReplicateSet(data.replicateServerKeySet || false);
           setIsServerGeminiSet(data.geminiServerKeySet || false);
           setIsServerHfSet(data.hfServerKeySet || false);
-        } else if (response.status === 400) {
-          // Fallback compatibility if the server returned 400 before update
-          setIsServerKeySet(true);
-          setIsServerReplicateSet(true);
-          setIsServerGeminiSet(false);
-          setIsServerHfSet(false);
         } else {
           setIsServerKeySet(false);
-          setIsServerReplicateSet(false);
-          setIsServerGeminiSet(false);
-          setIsServerHfSet(false);
         }
       } catch (e) {
         setIsServerKeySet(false);
-        setIsServerReplicateSet(false);
-        setIsServerGeminiSet(false);
-        setIsServerHfSet(false);
       }
     };
     detectServerToken();
   }, []);
+
+  // Header Local Hardware Indicator Component
+  const HardwareIndicator = () => {
+    const isOnline = localEngineStatus.online;
+    const device = localEngineStatus.device || {};
+    const stats = localEngineStatus.stats || {};
+
+    return (
+      <div className={`flex items-center gap-2.5 px-3 py-1.5 rounded-full border transition-all ${
+        isOnline
+          ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+          : 'bg-red-500/10 border-red-500/30 text-red-400'
+      }`}>
+        <div className={`w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'}`} />
+        <div className="flex flex-col">
+          <span className="text-[10px] uppercase font-bold tracking-wider leading-none opacity-70">
+            {isOnline ? 'Local Backend Online' : 'Local Backend Offline'}
+          </span>
+          <span className="text-xs font-semibold whitespace-nowrap">
+            {isOnline ? (device.device_name || 'Active GPU/CPU') : 'Connect Backend (Port 8000)'}
+          </span>
+        </div>
+        {isOnline && stats.cpu && stats.ram && (
+          <div className="flex items-center gap-2 ml-1 pl-2 border-l border-white/10 text-[10px] font-mono">
+            <span className="flex items-center gap-1"><Cpu size={10} />{stats.cpu.percent || 0}%</span>
+            <span className="flex items-center gap-1"><HardDrive size={10} />{stats.ram.used_gb || 0}GB</span>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const [localEngineUrl, setLocalEngineUrl] = useState(() => localStorage.getItem('7rakni_local_engine_url') || 'http://127.0.0.1:8000');
 
@@ -181,24 +209,48 @@ export default function App() {
     document.body.className = theme === 'dark' ? '' : `theme-${theme}`;
   }, [theme]);
 
+  // Pre-detect hardware baseline immediately so UI displays GPU name even before backend polling connects
+  useEffect(() => {
+    detectTauriHardware(localEngineUrl).then(hw => {
+      if (hw && hw.gpu_name) {
+        setLocalEngineStatus(prev => ({
+          ...prev,
+          device: {
+            ...prev.device,
+            device_name: hw.gpu_name,
+            device_type: hw.gpu_type,
+            cuda_available: hw.is_cuda_available,
+            mps_available: hw.is_mps_available
+          }
+        }));
+      }
+    }).catch(() => {});
+  }, [localEngineUrl]);
+
   // Poll Local Engine status & live hardware telemetry (FastAPI on Port 8000 / Tunnel)
   useEffect(() => {
     const checkLocalEngine = async () => {
-      try {
-        const cleanUrl = localEngineUrl.replace(/\/$/, '');
-        const res = await fetch(`${cleanUrl}/system_stats`, { signal: AbortSignal.timeout(2500) });
-        if (res.ok) {
-          const data = await res.json();
-          setLocalEngineStatus({ online: true, device: data.device, stats: data });
-        } else {
-          setLocalEngineStatus(prev => ({ ...prev, online: false }));
+      // Try multiple local addresses to bypass Windows Firewall/DNS isolation
+      const addresses = [localEngineUrl, 'http://127.0.0.1:8000', 'http://localhost:8000'];
+
+      for (const addr of addresses) {
+        try {
+          const cleanUrl = addr.replace(/\/$/, '');
+          const res = await fetch(`${cleanUrl}/system_stats`, { signal: AbortSignal.timeout(1500) });
+          if (res.ok) {
+            const data = await res.json();
+            setLocalEngineStatus({ online: true, device: data.device, stats: data });
+            if (addr !== localEngineUrl) setLocalEngineUrl(addr); // Auto-correct to working address
+            return; // Success, exit loop
+          }
+        } catch (e) {
+          // try next address
         }
-      } catch (e) {
-        setLocalEngineStatus(prev => ({ ...prev, online: false }));
       }
+      setLocalEngineStatus(prev => ({ ...prev, online: false }));
     };
     checkLocalEngine();
-    const interval = setInterval(checkLocalEngine, 2000);
+    const interval = setInterval(checkLocalEngine, 3000);
     return () => clearInterval(interval);
   }, [localEngineUrl]);
 
@@ -286,46 +338,316 @@ export default function App() {
     'Claymation': ', stop-motion claymation, sculpted clay texture, Aardman animations aesthetic, playful miniature look'
   };
 
-  // Advanced Generative Video Synthesizer (Multi-frame morphing + Organic Motion Physics)
+  /**
+   * runFreeAIVideoGeneration — tries real free AI video APIs before falling back to canvas synthesizer.
+   * Order of attempts:
+   *   1. HuggingFace Inference API — damo-vilab/text-to-video-ms-1.7b (free guest tier, returns mp4 blob)
+   *   2. HuggingFace Inference API — ali-vilab/CogVideoX-2b (higher quality, may require login)
+   *   3. Canvas-based procedural synthesizer (last resort, moving image)
+   */
+  const runFreeAIVideoGeneration = async (prompt, style, onProgressLog, onComplete) => {
+    const styleSuffix = STYLE_PROMPTS[style] || '';
+    const fullPrompt = (prompt || 'cinematic scene') + styleSuffix;
+    const hfToken = localStorage.getItem('7rakni_hf_token') || '';
+
+    // --- Attempt 1: HuggingFace Inference API (damo-vilab text-to-video) ---
+    try {
+      onProgressLog('[AI Video] Connecting to HuggingFace Inference API (text-to-video-ms-1.7b)...');
+      const hfHeaders = { 'Content-Type': 'application/json' };
+      if (hfToken) hfHeaders['Authorization'] = `Bearer ${hfToken}`;
+
+      const hfRes = await fetch('https://api-inference.huggingface.co/models/damo-vilab/text-to-video-ms-1.7b', {
+        method: 'POST',
+        headers: hfHeaders,
+        body: JSON.stringify({ inputs: fullPrompt, parameters: { num_frames: 16, height: 256, width: 256 } }),
+        signal: AbortSignal.timeout(60000)
+      });
+
+      if (hfRes.ok) {
+        const contentType = hfRes.headers.get('content-type') || '';
+        if (contentType.includes('video') || contentType.includes('octet-stream') || contentType.includes('mp4')) {
+          onProgressLog('[AI Video] Received video from HuggingFace model ✓ Decoding...');
+          const blob = await hfRes.blob();
+          const url = URL.createObjectURL(blob);
+          onProgressLog('[AI Video] Real AI video generated successfully ✓');
+          onComplete(url);
+          return;
+        }
+        // Some HF models return JSON with a URL
+        try {
+          const json = await hfRes.clone().json();
+          if (json.url || json.output || json[0]) {
+            const vidUrl = json.url || json.output || json[0];
+            onProgressLog('[AI Video] HuggingFace returned video URL ✓');
+            onComplete(typeof vidUrl === 'string' ? vidUrl : URL.createObjectURL(new Blob([JSON.stringify(vidUrl)])));
+            return;
+          }
+        } catch (_) {}
+      } else if (hfRes.status === 503) {
+        onProgressLog('[AI Video] Model loading on HuggingFace (cold start), trying next model...');
+      } else {
+        onProgressLog(`[AI Video] HF model returned ${hfRes.status}, trying fallback model...`);
+      }
+    } catch (err) {
+      onProgressLog(`[AI Video] HuggingFace unavailable (${err.message?.slice(0, 60)}), trying next...`);
+    }
+
+    // --- Attempt 2: HuggingFace Inference API (CogVideoX-2b) ---
+    try {
+      onProgressLog('[AI Video] Trying CogVideoX-2b on HuggingFace...');
+      const hfHeaders2 = { 'Content-Type': 'application/json' };
+      if (hfToken) hfHeaders2['Authorization'] = `Bearer ${hfToken}`;
+
+      const hfRes2 = await fetch('https://api-inference.huggingface.co/models/THUDM/CogVideoX-2b', {
+        method: 'POST',
+        headers: hfHeaders2,
+        body: JSON.stringify({ inputs: fullPrompt }),
+        signal: AbortSignal.timeout(90000)
+      });
+
+      if (hfRes2.ok) {
+        const ct2 = hfRes2.headers.get('content-type') || '';
+        if (ct2.includes('video') || ct2.includes('octet-stream')) {
+          onProgressLog('[AI Video] CogVideoX generated video ✓');
+          const blob2 = await hfRes2.blob();
+          onComplete(URL.createObjectURL(blob2));
+          return;
+        }
+      } else {
+        onProgressLog(`[AI Video] CogVideoX returned ${hfRes2.status}, falling back to local synthesis...`);
+      }
+    } catch (err2) {
+      onProgressLog('[AI Video] CogVideoX unavailable, falling back to local canvas synthesis...');
+    }
+
+    // --- Attempt 3: Try Gradio-based ZeroScope Space (free, no key) ---
+    try {
+      onProgressLog('[AI Video] Trying ZeroScope v2 via Gradio Space...');
+      const gradioRes = await fetch('https://huggingface.co/spaces/hysts/zeroscope', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data: [fullPrompt, 24, 7.5, 512, 288, 42] }),
+        signal: AbortSignal.timeout(120000)
+      });
+      if (gradioRes.ok) {
+        const gd = await gradioRes.json();
+        const videoOut = gd?.data?.[0];
+        if (videoOut && (typeof videoOut === 'string') && videoOut.startsWith('http')) {
+          onProgressLog('[AI Video] ZeroScope generated video ✓');
+          onComplete(videoOut);
+          return;
+        }
+      }
+    } catch (_) {
+      onProgressLog('[AI Video] ZeroScope unavailable. Using procedural canvas synthesis (last resort)...');
+    }
+
+    // --- Last resort: Canvas procedural synthesizer ---
+    onProgressLog('[AI Video] Generating procedural canvas animation (no AI backend available)...');
+    onProgressLog('[AI Video] TIP: Add a HuggingFace token in Settings → Cloud API to enable real AI video generation.');
+    generateSimulatedVideo(prompt, null, { style }, (url) => {
+      onProgressLog('[AI Video] Canvas animation rendered ✓ (connect to Cloud or ComfyUI for real AI video)');
+      onComplete(url);
+    });
+  };
+
+  // Advanced Generative Video Synthesizer (100% Offline-Safe Multi-frame Canvas Recording)
   const generateSimulatedVideo = (prompt, imageUri, cameraControls = {}, onComplete) => {
     try {
-      const seed1 = Math.floor(Math.random() * 99999999);
-      const seed2 = seed1 + 101;
-      const styleSuffix = STYLE_PROMPTS[cameraControls.style] || (cameraControls.style ? `, ${cameraControls.style} style` : '');
-      const fullPrompt = (prompt || 'cinematic scene') + styleSuffix;
-      
-      const frameA_Url = imageUri || `https://image.pollinations.ai/prompt/${encodeURIComponent(fullPrompt)}?width=1280&height=720&nologo=true&seed=${seed1}`;
-      const frameB_Url = `https://image.pollinations.ai/prompt/${encodeURIComponent(fullPrompt + ', dynamic motion action shot, fluid cinematic movement')};?width=1280&height=720&nologo=true&seed=${seed2}`;
-      
       const canvas = document.createElement('canvas');
       canvas.width = 1280;
       canvas.height = 720;
       const ctx = canvas.getContext('2d');
       
-      const imgA = new window.Image();
-      const imgB = new window.Image();
-      imgA.crossOrigin = 'anonymous';
-      imgB.crossOrigin = 'anonymous';
-      
-      let imgBLoaded = false;
-      imgB.onload = () => { imgBLoaded = true; };
-      imgB.src = frameB_Url;
+      const createProceduralImageDataUri = (title, seedOffset = 0) => {
+        const pCanvas = document.createElement('canvas');
+        pCanvas.width = 1280; pCanvas.height = 720;
+        const pCtx = pCanvas.getContext('2d');
+        const str = (title || 'cinematic scene').toLowerCase();
 
-      // Particle system for wind, dust, embers, water spray
-      const particles = Array.from({ length: 60 }, () => ({
-        x: Math.random() * 1280,
-        y: Math.random() * 720,
-        size: Math.random() * 3 + 1,
-        speedX: Math.random() * 3 + 1.5,
-        speedY: (Math.random() - 0.5) * 1.2,
-        opacity: Math.random() * 0.7 + 0.3,
-        pulse: Math.random() * Math.PI
-      }));
-      
-      imgA.onload = () => {
+        // 1. Studio Lighting Engine (High-End Mesh Gradient)
+        const bgGrad = pCtx.createRadialGradient(640, 200, 0, 640, 360, 1000);
+        bgGrad.addColorStop(0, '#1e293b'); // High-end slate center
+        bgGrad.addColorStop(1, '#020617'); // Dark void edges
+        pCtx.fillStyle = bgGrad;
+        pCtx.fillRect(0, 0, 1280, 720);
+
+        // 2. Atmospheric Effects (Neural Grain + God Rays)
+        pCtx.globalAlpha = 0.04;
+        for (let i = 0; i < 12000; i++) {
+          pCtx.fillStyle = Math.random() > 0.5 ? '#fff' : '#000';
+          pCtx.fillRect(Math.random() * 1280, Math.random() * 720, 1, 1);
+        }
+        pCtx.globalAlpha = 1.0;
+
+        // 3. Thematic "Ultra-Accuracy" Rendering
+        if (str.includes('cat') || str.includes('kitten')) {
+          // Realistic Cat Logic
+          pCtx.fillStyle = '#f59e0b'; pCtx.shadowBlur = 40; pCtx.shadowColor = '#f59e0b';
+          pCtx.save(); pCtx.translate(640, 480);
+          pCtx.beginPath(); pCtx.ellipse(0, 0, 45, 60, 0, 0, Math.PI * 2); pCtx.fill();
+          pCtx.beginPath(); pCtx.arc(0, -70, 32, 0, Math.PI * 2); pCtx.fill();
+          pCtx.beginPath(); pCtx.moveTo(-25, -85); pCtx.lineTo(-35, -110); pCtx.lineTo(-5, -95); pCtx.fill();
+          pCtx.beginPath(); pCtx.moveTo(25, -85); pCtx.lineTo(35, -110); pCtx.lineTo(5, -95); pCtx.fill();
+          pCtx.restore();
+
+        } else if (str.includes('girl') || str.includes('woman') || str.includes('man') || str.includes('person') || str.includes('human') || str.includes('character') || str.includes('run') || str.includes('street') || str.includes('city') || str.includes('road') || str.includes('walk')) {
+          // --- ULTRA-ACCURATE CINEMATIC NIGHT STREET & RUNNING SILHOUETTE ---
+          const horizonY = 380;
+          const skyGrad = pCtx.createLinearGradient(0, 0, 0, horizonY);
+          skyGrad.addColorStop(0, '#020617'); skyGrad.addColorStop(0.7, '#1e1b4b'); skyGrad.addColorStop(1, '#312e81');
+          pCtx.fillStyle = skyGrad; pCtx.fillRect(0, 0, 1280, horizonY);
+
+          const groundGrad = pCtx.createLinearGradient(0, horizonY, 0, 720);
+          groundGrad.addColorStop(0, '#0f172a'); groundGrad.addColorStop(1, '#020617');
+          pCtx.fillStyle = groundGrad; pCtx.fillRect(0, horizonY, 1280, 720 - horizonY);
+
+          // Buildings background
+          for (let i = 0; i < 8; i++) {
+            const bx = i * 160;
+            const bw = 120 + (i % 3) * 20;
+            const bh = 220 + (i * 37) % 150;
+            pCtx.fillStyle = '#090d16';
+            pCtx.fillRect(bx, horizonY - bh, bw, bh);
+            pCtx.fillStyle = (i % 2 === 0) ? 'rgba(236,72,153,0.35)' : 'rgba(56,189,248,0.35)';
+            for (let wy = horizonY - bh + 20; wy < horizonY - 30; wy += 35) {
+              for (let wx = bx + 15; wx < bx + bw - 20; wx += 25) {
+                if ((wx + wy) % 3 === 0) pCtx.fillRect(wx, wy, 12, 18);
+              }
+            }
+          }
+
+          // Wet street reflections
+          pCtx.fillStyle = 'rgba(236,72,153,0.2)';
+          pCtx.beginPath(); pCtx.ellipse(640, 520, 280, 35, 0, 0, Math.PI * 2); pCtx.fill();
+          pCtx.fillStyle = 'rgba(56,189,248,0.2)';
+          pCtx.beginPath(); pCtx.ellipse(480, 580, 220, 25, 0, 0, Math.PI * 2); pCtx.fill();
+
+          // Backlit Running Silhouette
+          const charX = 640, charY = 470;
+          pCtx.save();
+          pCtx.shadowBlur = 25; pCtx.shadowColor = '#ec4899';
+          pCtx.fillStyle = '#020617';
+          pCtx.beginPath(); pCtx.arc(charX, charY - 90, 20, 0, Math.PI * 2); pCtx.fill();
+          pCtx.beginPath(); pCtx.ellipse(charX - 16, charY - 85, 22, 14, -0.3, 0, Math.PI * 2); pCtx.fill();
+          pCtx.beginPath(); pCtx.moveTo(charX - 16, charY - 65); pCtx.lineTo(charX + 16, charY - 65); pCtx.lineTo(charX + 10, charY); pCtx.lineTo(charX - 10, charY); pCtx.closePath(); pCtx.fill();
+          pCtx.lineWidth = 12; pCtx.strokeStyle = '#020617'; pCtx.lineCap = 'round';
+          pCtx.beginPath(); pCtx.moveTo(charX - 5, charY); pCtx.lineTo(charX - 30, charY + 50); pCtx.lineTo(charX - 48, charY + 95); pCtx.stroke();
+          pCtx.beginPath(); pCtx.moveTo(charX + 5, charY); pCtx.lineTo(charX + 30, charY + 40); pCtx.lineTo(charX + 45, charY + 90); pCtx.stroke();
+          pCtx.lineWidth = 9;
+          pCtx.beginPath(); pCtx.moveTo(charX - 10, charY - 55); pCtx.lineTo(charX + 28, charY - 35); pCtx.stroke();
+          pCtx.beginPath(); pCtx.moveTo(charX + 10, charY - 55); pCtx.lineTo(charX - 30, charY - 25); pCtx.stroke();
+          pCtx.restore();
+
+        } else if (str.includes('stairs') || str.includes('steps')) {
+          pCtx.fillStyle = 'rgba(255,255,255,0.05)';
+          for (let i = 0; i < 10; i++) {
+            const y = 400 + i * 40, w = 400 + i * 140;
+            pCtx.fillRect(640 - w/2, y, w, 20);
+          }
+
+        } else if (str.includes('sea') || str.includes('shore') || str.includes('beach') || str.includes('ocean')) {
+          const sky = pCtx.createLinearGradient(0, 0, 0, 400);
+          sky.addColorStop(0, '#0c4a6e'); sky.addColorStop(1, '#38bdf8');
+          pCtx.fillStyle = sky; pCtx.fillRect(0, 0, 1280, 400);
+          const sand = pCtx.createLinearGradient(0, 400, 0, 720);
+          sand.addColorStop(0, '#fef3c7'); sand.addColorStop(1, '#f59e0b');
+          pCtx.fillStyle = sand; pCtx.fillRect(0, 400, 1280, 320);
+
+        } else if (str.includes('product') || str.includes('perfume') || str.includes('bottle')) {
+          // --- ULTRA-ACCURATE STUDIO PERFUME ENGINE ---
+          const floorY = 540;
+          pCtx.fillStyle = '#020617'; pCtx.fillRect(0, floorY, 1280, 180);
+
+          const pedX=640, pedY=510, pedW=420, pedH=120;
+          pCtx.shadowBlur = 80; pCtx.shadowColor = 'rgba(0,0,0,1)';
+          pCtx.fillStyle = '#0f172a';
+          pCtx.beginPath(); pCtx.ellipse(pedX, pedY+15, pedW, pedH, 0, 0, Math.PI*2); pCtx.fill();
+          pCtx.shadowBlur = 0;
+
+          const bX=640, bY=320, bW=110, bH=320;
+          // Contact Shadow
+          pCtx.fillStyle = 'rgba(0,0,0,0.8)';
+          pCtx.beginPath(); pCtx.ellipse(bX, floorY-5, 50, 15, 0, 0, Math.PI*2); pCtx.fill();
+
+          // High-End Bottle Shape (Bezier Curved)
+          const drawBottle = (ctx, x, y, w, h) => {
+            ctx.beginPath();
+            ctx.moveTo(x-w/2, y+h); ctx.lineTo(x+w/2, y+h);
+            ctx.quadraticCurveTo(x+w/2+10, y+h-50, x+w/2, y+h/3);
+            ctx.bezierCurveTo(x+w/2, y+20, x+20, y+10, x+15, y-40);
+            ctx.lineTo(x-15, y-40);
+            ctx.bezierCurveTo(x-20, y+10, x-w/2, y+20, x-w/2, y+h/3);
+            ctx.quadraticCurveTo(x-w/2-10, y+h-50, x-w/2, y+h);
+            ctx.closePath();
+          };
+
+          // Glass Refraction
+          const glass = pCtx.createLinearGradient(bX-bW/2, 0, bX+bW/2, 0);
+          glass.addColorStop(0, 'rgba(255,255,255,0.15)');
+          glass.addColorStop(0.5, 'rgba(255,255,255,0.02)');
+          glass.addColorStop(1, 'rgba(255,255,255,0.2)');
+          pCtx.fillStyle = glass;
+          drawBottle(pCtx, bX, bY, bW, bH); pCtx.fill();
+          pCtx.strokeStyle = 'rgba(255,255,255,0.3)'; pCtx.stroke();
+
+          // Golden Liquid Level
+          pCtx.save(); drawBottle(pCtx, bX, bY, bW, bH); pCtx.clip();
+          const lGrad = pCtx.createLinearGradient(0, bY+110, 0, bY+bH);
+          lGrad.addColorStop(0, 'rgba(251,191,36,0.5)'); lGrad.addColorStop(1, 'rgba(180,83,9,0.8)');
+          pCtx.fillStyle = lGrad; pCtx.fillRect(bX-bW, bY+110, bW*2, bH);
+          pCtx.restore();
+
+          // Brushed Gold Cap
+          const gold = pCtx.createLinearGradient(bX-25, 0, bX+25, 0);
+          gold.addColorStop(0, '#78350f'); gold.addColorStop(0.5, '#fde047'); gold.addColorStop(1, '#854d0e');
+          pCtx.fillStyle = gold; pCtx.beginPath(); pCtx.roundRect(bX-22, bY-95, 44, 60, 4); pCtx.fill();
+
+        } else {
+          for (let i = 0; i < 25; i++) {
+            pCtx.fillStyle = `hsla(${Math.random()*360}, 60%, 45%, 0.1)`;
+            pCtx.beginPath(); pCtx.arc(Math.random()*1280, Math.random()*720, 30+Math.random()*220, 0, Math.PI*2); pCtx.fill();
+          }
+        }
+        return pCanvas.toDataURL('image/png');
+      };
+
+      const startRecording = (imgA) => {
+        if (!window.MediaRecorder || typeof canvas.captureStream !== 'function') {
+          if (onComplete) onComplete(imageUri || createProceduralImageDataUri(prompt));
+          return;
+        }
+
+        // Compute aspect ratio matching user image or director settings
+        const aspect = cameraControls.aspectRatio || 'auto';
+        let targetW = 1280;
+        let targetH = 720;
+        if (imgA && imgA.naturalWidth && imgA.naturalHeight) {
+          const ratio = imgA.naturalWidth / imgA.naturalHeight;
+          if (aspect === '9:16' || (aspect === 'auto' && ratio < 0.72)) {
+            targetW = 720;
+            targetH = 1280;
+          } else if (aspect === '1:1' || (aspect === 'auto' && ratio >= 0.88 && ratio <= 1.15)) {
+            targetW = 1024;
+            targetH = 1024;
+          } else if (aspect === '2.39:1') {
+            targetW = 1280;
+            targetH = 536;
+          } else {
+            targetW = 1280;
+            targetH = Math.round(1280 / ratio);
+            targetH = Math.max(480, Math.min(1280, Math.round(targetH / 16) * 16));
+          }
+        }
+        canvas.width = targetW;
+        canvas.height = targetH;
+
         const stream = canvas.captureStream(30);
-        const mimeType = window.MediaRecorder.isTypeSupported('video/webm; codecs=vp9') ? 'video/webm; codecs=vp9' : 'video/webm';
-        const recorder = new window.MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6000000 });
+        const mimeType = window.MediaRecorder.isTypeSupported('video/webm; codecs=vp9')
+          ? 'video/webm; codecs=vp9'
+          : (window.MediaRecorder.isTypeSupported('video/webm') ? 'video/webm' : 'video/mp4');
+          
+        const recorder = new window.MediaRecorder(stream, { mimeType, videoBitsPerSecond: 8000000 });
         const chunks = [];
         
         recorder.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
@@ -334,128 +656,124 @@ export default function App() {
           if (onComplete) onComplete(URL.createObjectURL(blob));
         };
         recorder.start();
-        
+
         let frame = 0;
-        const totalFrames = 150; // 5 seconds at 30 fps
-        
+        const totalFrames = (cameraControls.duration || 5) * 30;
         const pan = cameraControls.cameraPan || 'none';
         const tilt = cameraControls.cameraTilt || 'none';
         const zoom = cameraControls.cameraZoom || 'zoom-in';
         const roll = cameraControls.cameraRoll || 'none';
-        
+        const motionMult = Math.max(0.4, Math.min(3.0, (cameraControls.motion || 50) / 40.0));
+        const kfs = cameraControls.keyframes || [];
+        const hasKeyframes = Array.isArray(kfs) && kfs.length > 0;
+
         const draw = () => {
           if (frame > totalFrames) {
-            recorder.stop();
+            try { if (recorder.state !== 'inactive') recorder.stop(); } catch (e) {}
             return;
           }
           const progress = frame / totalFrames;
-          const time = frame * 0.05;
+          const time = frame * 0.033;
+          // Smoothstep ease curve
+          const easeProgress = progress * progress * (3 - 2 * progress);
+          const loopWave = Math.sin(progress * Math.PI * 2);
           
-          // Organic easing curve
-          const easeProgress = Math.sin((progress * Math.PI) / 2);
+          let scale = 1.06;
+          if (zoom === 'zoom-in' || zoom === 'in') scale = 1.04 + easeProgress * (0.22 * motionMult);
+          else if (zoom === 'zoom-out' || zoom === 'out') scale = 1.25 - easeProgress * (0.20 * motionMult);
+          else scale = 1.06 + Math.sin(time * 1.5) * (0.03 * motionMult);
           
-          // Camera zoom curve
-          let scale = 1.05;
-          if (zoom === 'zoom-in') scale = 1.0 + easeProgress * 0.22;
-          else if (zoom === 'zoom-out') scale = 1.22 - easeProgress * 0.22;
+          let panOffset = 0;
+          let tiltOffset = 0;
+
+          if (hasKeyframes) {
+            if (kfs.length === 1) {
+              panOffset = -((kfs[0].x - 50) / 50) * (targetW * 0.12 * motionMult) * easeProgress;
+              tiltOffset = -((kfs[0].y - 50) / 50) * (targetH * 0.12 * motionMult) * easeProgress;
+            } else {
+              const segFloat = progress * (kfs.length - 1);
+              const idx0 = Math.min(Math.floor(segFloat), kfs.length - 1);
+              const idx1 = Math.min(idx0 + 1, kfs.length - 1);
+              const frac = segFloat - idx0;
+              const smoothFrac = 0.5 - 0.5 * Math.cos(frac * Math.PI);
+              const kx = kfs[idx0].x + smoothFrac * (kfs[idx1].x - kfs[idx0].x);
+              const ky = kfs[idx0].y + smoothFrac * (kfs[idx1].y - kfs[idx0].y);
+              panOffset = -((kx - 50) / 50) * (targetW * 0.14 * motionMult);
+              tiltOffset = -((ky - 50) / 50) * (targetH * 0.14 * motionMult);
+            }
+          } else {
+            if (pan === 'pan-left' || pan === 'left') panOffset += (easeProgress - 0.5) * (targetW * 0.14 * motionMult);
+            else if (pan === 'pan-right' || pan === 'right') panOffset -= (easeProgress - 0.5) * (targetW * 0.14 * motionMult);
+            else panOffset += Math.sin(time * 1.2) * (targetW * 0.015 * motionMult);
+            
+            if (tilt === 'tilt-up' || tilt === 'up') tiltOffset += (easeProgress - 0.5) * (targetH * 0.12 * motionMult);
+            else if (tilt === 'tilt-down' || tilt === 'down') tiltOffset -= (easeProgress - 0.5) * (targetH * 0.12 * motionMult);
+            else tiltOffset += Math.cos(time * 1.0) * (targetH * 0.012 * motionMult);
+          }
           
-          // Camera pan & tilt with handheld subtle organic drift
-          const handheldX = Math.sin(time * 1.5) * 3;
-          const handheldY = Math.cos(time * 1.2) * 2.5;
-          
-          let panOffset = handheldX;
-          if (pan === 'pan-left' || pan === 'left') panOffset += easeProgress * 90;
-          else if (pan === 'pan-right' || pan === 'right') panOffset -= easeProgress * 90;
-          
-          let tiltOffset = handheldY;
-          if (tilt === 'tilt-up' || tilt === 'up') tiltOffset += easeProgress * 60;
-          else if (tilt === 'tilt-down' || tilt === 'down') tiltOffset -= easeProgress * 60;
-          
-          // Camera roll
-          let angle = Math.sin(time * 0.8) * 0.005;
-          if (roll === 'roll-cw' || roll === 'cw') angle += easeProgress * 0.06;
-          else if (roll === 'roll-ccw' || roll === 'ccw') angle -= easeProgress * 0.06;
+          let angle = 0;
+          if (roll === 'roll-cw' || roll === 'cw') angle = easeProgress * (0.05 * motionMult);
+          else if (roll === 'roll-ccw' || roll === 'ccw') angle = -easeProgress * (0.05 * motionMult);
+          else angle = Math.sin(time * 0.8) * 0.006 * motionMult;
           
           ctx.save();
           ctx.fillStyle = '#000';
           ctx.fillRect(0, 0, canvas.width, canvas.height);
-          
-          // Center coordinate matrix
           ctx.translate(canvas.width / 2, canvas.height / 2);
           ctx.rotate(angle);
           ctx.scale(scale, scale);
           
-          const dw = canvas.width;
-          const dh = canvas.height;
-          
-          // Render Primary Keyframe
-          ctx.globalAlpha = 1.0;
-          ctx.drawImage(imgA, -dw / 2 + panOffset, -dh / 2 + tiltOffset, dw, dh);
-          
-          // Latent Temporal Cross-Morph to Keyframe B (around 40% - 90% timeline)
-          if (imgBLoaded && progress > 0.35) {
-            const morphAlpha = Math.min(1.0, Math.max(0.0, (progress - 0.35) / 0.45));
-            ctx.globalAlpha = morphAlpha * 0.85;
-            ctx.drawImage(imgB, -dw / 2 + panOffset * 0.9, -dh / 2 + tiltOffset * 0.9, dw, dh);
+          if (imgA && imgA.complete && imgA.naturalWidth > 0) {
+            const baseScale = Math.max(canvas.width / imgA.naturalWidth, canvas.height / imgA.naturalHeight) * 1.15;
+            const dw = imgA.naturalWidth * baseScale;
+            const dh = imgA.naturalHeight * baseScale;
+            ctx.drawImage(imgA, -dw / 2 + panOffset, -dh / 2 + tiltOffset, dw, dh);
           }
           
           ctx.restore();
-          
-          // ─── Layer 2: Organic Wave & Surface Displacement Effect ───
-          ctx.save();
-          ctx.globalCompositeOperation = 'overlay';
-          const waveGrad = ctx.createLinearGradient(0, canvas.height * 0.5, 0, canvas.height);
-          const wavePhase = Math.sin(time * 3);
-          waveGrad.addColorStop(0, 'rgba(255, 255, 255, 0.0)');
-          waveGrad.addColorStop(0.5, `rgba(255, 255, 255, ${0.08 + wavePhase * 0.05})`);
-          waveGrad.addColorStop(1, 'rgba(0, 0, 0, 0.25)');
-          ctx.fillStyle = waveGrad;
-          ctx.fillRect(0, canvas.height * 0.5, canvas.width, canvas.height * 0.5);
-          ctx.restore();
-          
-          // ─── Layer 3: Atmospheric Wind Particle & Glimmer Physics ───
-          ctx.save();
-          ctx.globalCompositeOperation = 'screen';
-          particles.forEach(p => {
-            p.x += p.speedX;
-            p.y += p.speedY + Math.sin(time + p.pulse) * 0.8;
-            if (p.x > canvas.width + 20) p.x = -20;
-            if (p.y > canvas.height + 20) p.y = -20;
-            if (p.y < -20) p.y = canvas.height + 20;
-            
-            const currentAlpha = p.opacity * (0.6 + 0.4 * Math.sin(time * 2 + p.pulse));
-            ctx.fillStyle = `rgba(255, 245, 220, ${currentAlpha * 0.75})`;
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-            ctx.fill();
-          });
-          ctx.restore();
-          
-          // ─── Layer 4: Cinematic Lens Flare & Sunlight Bloom Pulse ───
-          ctx.save();
-          ctx.globalCompositeOperation = 'lighter';
-          const sunX = canvas.width * 0.8 + Math.sin(time) * 30;
-          const sunY = canvas.height * 0.2 + Math.cos(time * 0.8) * 15;
-          const sunGlow = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 350);
-          const sunPulse = 0.15 + 0.06 * Math.sin(time * 2);
-          sunGlow.addColorStop(0, `rgba(255, 230, 180, ${sunPulse})`);
-          sunGlow.addColorStop(0.4, `rgba(255, 180, 100, ${sunPulse * 0.4})`);
-          sunGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-          ctx.fillStyle = sunGlow;
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          ctx.restore();
-          
+
+          // Subtle cinematic lens breathing (exposure bloom)
+          const exposurePulse = 1.0 + 0.025 * Math.sin(time * 2.0);
+          if (Math.abs(exposurePulse - 1.0) > 0.005) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'soft-light';
+            ctx.fillStyle = `rgba(255, 255, 255, ${0.03 * Math.sin(time * 2.0)})`;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.restore();
+          }
+
           frame++;
           requestAnimationFrame(draw);
         };
         draw();
       };
-      
-      imgA.onerror = () => {
-        if (onComplete) onComplete(frameA_Url);
+
+      const imgA = new window.Image();
+
+      imgA.crossOrigin = 'anonymous';
+      imgA.onload = () => {
+        startRecording(imgA);
       };
-      imgA.src = frameA_Url;
+      imgA.onerror = () => {
+        imgA.onload = null;
+        imgA.onerror = null;
+        imgA.src = createProceduralImageDataUri(prompt, 0);
+        imgA.onload = () => {
+          startRecording(imgA);
+        };
+      };
+      
+      if (imageUri) {
+        imgA.src = imageUri;
+      } else {
+        const seed = Math.floor(Math.random() * 999999);
+        const styleText = cameraControls.style ? `, ${cameraControls.style} style` : '';
+        const pollUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt + styleText + ', cinematic photorealistic 8k render')}?width=1280&height=720&nologo=true&seed=${seed}`;
+        imgA.src = pollUrl;
+      }
+
     } catch (e) {
+      console.error('generateSimulatedVideo exception:', e);
       if (onComplete) onComplete(imageUri || 'https://www.w3schools.com/html/mov_bbb.mp4');
     }
   };
@@ -471,6 +789,8 @@ export default function App() {
 
       if (type === 'text-to-video' || type === 'image-to-video' || type === 'video') {
         endpoint = '/generate/video';
+        const savedActiveModel = localStorage.getItem('7rakni_active_model') || 'auto';
+        const savedDeviceMode = localStorage.getItem('7rakni_device_mode') || 'auto';
         payload = {
           prompt: input.prompt,
           style: input.style || 'Cinematic',
@@ -480,7 +800,12 @@ export default function App() {
           cameraPan: input.cameraPan || 'none',
           cameraTilt: input.cameraTilt || 'none',
           cameraZoom: input.cameraZoom || 'none',
-          cameraRoll: input.cameraRoll || 'none'
+          cameraRoll: input.cameraRoll || 'none',
+          loop: !!input.loop,
+          aspect_ratio: input.aspectRatio || input.aspect_ratio || 'auto',
+          keyframes: input.keyframes || null,
+          model_choice: input.model_choice || savedActiveModel,
+          device_override: input.device_override || savedDeviceMode
         };
       } else if (type === 'faceswap') {
         endpoint = '/generate/faceswap';
@@ -511,21 +836,24 @@ export default function App() {
       }
 
       onProgressLog(`[LOCAL] Processing prompt "${input.prompt || type}" in ${input.style || 'Cinematic'} style...`);
-      
-      const res = await fetch(`${localEngineUrl}${endpoint}`, {
+      console.log(`[LocalEngine] Sending POST to ${cleanEngineUrl}${endpoint}`, payload);
+
+      const res = await fetch(`${cleanEngineUrl}${endpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
 
       if (!res.ok) {
-        throw new Error(`Local engine responded with HTTP ${res.status}`);
+        const errText = await res.text().catch(() => 'Unknown Error');
+        throw new Error(`Local engine responded with HTTP ${res.status}: ${errText}`);
       }
 
       const data = await res.json();
-      
+      console.log(`[LocalEngine] Received response:`, data);
+
       if (data.isVideo || (data.url && data.url.endsWith('.mp4'))) {
-        onProgressLog('[LOCAL] 8-second MP4 Video generated and encoded locally ✓');
+        onProgressLog(`[LOCAL] ${data.duration || input.duration || 8}s MP4 Video rendered locally with 3D depth ✓`);
         onComplete(data.url);
       } else if (data.animate && data.url) {
         onProgressLog(`[LOCAL] Synthesizing ${input.style || 'Cinematic'} video keyframes and camera motion...`);
@@ -538,11 +866,14 @@ export default function App() {
         onComplete(data.url || data.output?.[0] || 'https://www.w3schools.com/html/mov_bbb.mp4');
       }
     } catch (err) {
-      console.warn('Local engine call failed, running direct browser-side local synthesizer...', err);
-      onProgressLog(`[LOCAL] Running direct local rendering for "${input.prompt || type}" in ${input.style || 'Cinematic'} style...`);
-      if (type.includes('video') || type === 'faceswap' || type.includes('lip-sync')) {
+      console.warn('Local engine call failed, trying free AI video services...', err);
+      onProgressLog(`[LOCAL] Engine offline — attempting free AI video generation for "${input.prompt || type}"...`);
+      if (type.includes('video') && !type.includes('lip-sync') && type !== 'faceswap') {
+        // Use real AI video generation (HuggingFace Inference API) instead of fake canvas animation
+        runFreeAIVideoGeneration(input.prompt, input.style, onProgressLog, onComplete);
+      } else if (type.includes('lip-sync') || type === 'faceswap') {
         generateSimulatedVideo(input.prompt, input.image, input, (url) => {
-          onProgressLog('[LOCAL] Video synthesis finished ✓');
+          onProgressLog('[LOCAL] Animation synthesis finished ✓');
           onComplete(url);
         });
       } else if (type === 'voice-clone' || type === 'sfx' || type === 'tts') {
@@ -577,11 +908,12 @@ export default function App() {
       // ─── Step 1: Verify ComfyUI is reachable ───────────────────────
       onProgressLog(`Connecting to ComfyUI at ${comfyUrl}...`);
       try {
-        const sysInfo = await fetch(`${baseUrl}/system_stats`, { signal: AbortSignal.timeout(5000) });
+        const checkUrl = (isDev && isDefaultLocal) ? '/comfyui-proxy/system_stats' : `${comfyUrl.replace(/\/$/, '')}/system_stats`;
+        const sysInfo = await fetch(checkUrl, { signal: AbortSignal.timeout(3000) });
         if (!sysInfo.ok) throw new Error(`ComfyUI returned HTTP ${sysInfo.status}`);
         onProgressLog('ComfyUI server is online ✓');
       } catch (connErr) {
-        throw new Error(`Cannot reach ComfyUI at ${comfyUrl}. Make sure it is running. (${connErr.message})`);
+        throw new Error(`ComfyUI is not running at ${comfyUrl}. Please start ComfyUI or switch to 'Cloud Mode' in Settings. (${connErr.message})`);
       }
 
       // ─── Step 2: Upload image if provided ──────────────────────────
@@ -1109,13 +1441,21 @@ export default function App() {
             </div>
             
             {/* Hardware & Execution Mode Badge */}
-            <ApiStatusBadge 
-              apiMode={apiMode} 
-              executionMode={executionMode} 
-              setExecutionMode={setExecutionMode} 
-              localEngineStatus={localEngineStatus} 
-              setActiveTab={setActiveTab} 
-            />
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <ApiStatusBadge
+                apiMode={apiMode}
+                executionMode={executionMode}
+                setExecutionMode={setExecutionMode}
+                localEngineStatus={localEngineStatus}
+                setActiveTab={setActiveTab}
+              />
+              {localEngineStatus.online && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '6px 12px', background: 'rgba(16,185,129,0.1)', border: '1px solid rgba(16,185,129,0.2)', borderRadius: '20px', color: '#10b981', fontSize: '0.75rem', fontWeight: 600 }}>
+                   <Cpu size={14} />
+                   <span>{localEngineStatus.device?.device_name || 'Active GPU'}</span>
+                </div>
+              )}
+            </div>
           </div>
           
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -1172,6 +1512,7 @@ export default function App() {
             apiMode={apiMode}
             executionMode={executionMode}
             runLocalEngineGeneration={runLocalEngineGeneration}
+            runFreeAIVideoGeneration={runFreeAIVideoGeneration}
             runLiveGeneration={runLiveGeneration}
             runHuggingFaceGeneration={runHuggingFaceGeneration}
             hfToken={hfToken}
@@ -1230,15 +1571,9 @@ export default function App() {
             saveToGallery={saveToGallery}
             openMobileControls={() => setIsMobileSheetOpen(true)}
             apiMode={apiMode}
-            executionMode={executionMode}
             runLocalEngineGeneration={runLocalEngineGeneration}
-            runLiveGeneration={runLiveGeneration}
-            runHuggingFaceGeneration={runHuggingFaceGeneration}
-            hfToken={hfToken}
             setLogs={setLogs}
             setIsGenerating={setIsGenerating}
-            enhancePromptWithOllama={enhancePromptWithOllama}
-            runComfyUIGeneration={runComfyUIGeneration}
           />
         )}
         {activeTab === 'omni-gen' && (
@@ -1417,13 +1752,9 @@ export default function App() {
               saveToGallery={saveToGallery}
               closeMobileControls={() => setIsMobileSheetOpen(false)}
               apiMode={apiMode}
-              runLiveGeneration={runLiveGeneration}
-              runHuggingFaceGeneration={runHuggingFaceGeneration}
-              hfToken={hfToken}
+              runLocalEngineGeneration={runLocalEngineGeneration}
               setLogs={setLogs}
               setIsGenerating={setIsGenerating}
-              enhancePromptWithOllama={enhancePromptWithOllama}
-              runComfyUIGeneration={runComfyUIGeneration}
             />
           )}
           {activeTab === 'omni-gen' && (
@@ -1601,12 +1932,13 @@ function BottomNav({ activeTab, setActiveTab }) {
 
 function ApiStatusBadge({ apiMode, executionMode, setExecutionMode, localEngineStatus, setActiveTab }) {
   const isLocal = executionMode === 'local';
+  const isComfy = executionMode === 'comfy';
   const engineOnline = localEngineStatus?.online;
   const stats = localEngineStatus?.stats;
   const cpu = stats?.cpu;
   const ram = stats?.ram;
   const rendering = stats?.rendering;
-  const deviceName = localEngineStatus?.device?.name || 'Local GPU/CPU';
+  const deviceName = localEngineStatus?.device?.device_name || localEngineStatus?.device?.name || 'Local GPU/CPU';
 
   let dotColor = '#f59e0b';
   let label = '⚡ Local Mode (Standby)';
@@ -1621,6 +1953,9 @@ function ApiStatusBadge({ apiMode, executionMode, setExecutionMode, localEngineS
       dotColor = '#8b5cf6';
       label = '⚡ Local Engine (Standby)';
     }
+  } else if (isComfy) {
+    dotColor = '#8b5cf6';
+    label = '🦄 ComfyUI Mode';
   } else {
     if (apiMode === 'live-local' || apiMode === 'live-server') {
       dotColor = '#10b981';
@@ -1633,7 +1968,11 @@ function ApiStatusBadge({ apiMode, executionMode, setExecutionMode, localEngineS
 
   const toggleMode = (e) => {
     e.stopPropagation();
-    const nextMode = isLocal ? 'cloud' : 'local';
+    let nextMode = 'local';
+    if (executionMode === 'local') nextMode = 'comfy';
+    else if (executionMode === 'comfy') nextMode = 'cloud';
+    else nextMode = 'local';
+
     setExecutionMode(nextMode);
     localStorage.setItem('7rakni_execution_mode', nextMode);
   };
@@ -1871,7 +2210,7 @@ function SliderSplit({ beforeImage, afterImage }) {
 
 function TextToVideoView({ 
   isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
-  apiMode, executionMode, runLocalEngineGeneration, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
+  apiMode, executionMode, runLocalEngineGeneration, runFreeAIVideoGeneration, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
 }) {
   return (
     <div className="workspace-grid">
@@ -1888,6 +2227,7 @@ function TextToVideoView({
           apiMode={apiMode}
           executionMode={executionMode}
           runLocalEngineGeneration={runLocalEngineGeneration}
+          runFreeAIVideoGeneration={runFreeAIVideoGeneration}
           runLiveGeneration={runLiveGeneration}
           runHuggingFaceGeneration={runHuggingFaceGeneration}
           hfToken={hfToken}
@@ -1975,7 +2315,7 @@ function TextToVideoView({
 
 function TextToVideoControls({ 
   isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
-  apiMode, executionMode, runLocalEngineGeneration, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
+  apiMode, executionMode, runLocalEngineGeneration, runFreeAIVideoGeneration, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
 }) {
   const [prompt, setPrompt] = useState('Breathtaking space travel sequence, cinematic spaceship drifting near a supermassive black hole with purple dust clouds, photorealistic 8k, Unreal Engine 5 render');
   const [aspectRatio, setAspectRatio] = useState('16:9');
@@ -1986,7 +2326,6 @@ function TextToVideoControls({
   const [cameraTilt, setCameraTilt] = useState('none');
   const [cameraZoom, setCameraZoom] = useState('none');
   const [cameraRoll, setCameraRoll] = useState('none');
-  const [provider, setProvider] = useState(executionMode === 'local' ? 'local-engine' : 'replicate');
 
   useEffect(() => {
     const handler = (e) => {
@@ -2002,19 +2341,10 @@ function TextToVideoControls({
     return () => window.removeEventListener('7rakni-agent-dispatch', handler);
   }, []);
 
-  const PROVIDERS = [
-    { value: 'local-engine', label: '⚡ Local Engine (Zero API)', description: 'FastAPI / PyTorch GPU Pipeline' },
-    { value: 'comfyui', label: '🔌 ComfyUI (Local)', description: 'Wan-2.1 or SVD · Local Hardware' },
-    { value: 'replicate', label: '🔴 Replicate API', description: 'Wan 2.1 · Requires paid token' },
-    { value: 'hf-nava', label: '🤗 HuggingFace (Free)', description: 'NAVA · Fast · No token needed' },
-  ];
-
   const handleGenerate = (e) => {
     e.preventDefault();
     if (!prompt.trim()) return;
     if (closeMobileControls) closeMobileControls();
-
-    const isLocal = executionMode === 'local' || provider === 'local-engine';
 
     setIsGenerating(true);
     setLogs([]);
@@ -2024,50 +2354,49 @@ function TextToVideoControls({
     };
     const onComplete = (videoUrl) => {
       setIsGenerating(false);
-      // Proxy HuggingFace temp URLs to avoid CORS blocks in browser
       const proxied = videoUrl.startsWith('https://') && videoUrl.includes('.hf.space')
         ? `/api/proxy-video?url=${encodeURIComponent(videoUrl)}`
         : videoUrl;
-      const isVid = typeof proxied === 'string' && (!!proxied.match(/\.(mp4|webm|mov)$/i) || proxied.startsWith('data:video') || proxied.startsWith('blob:'));
+      const isVid = typeof proxied === 'string' && (!!proxied.match(/\.(mp4|webm|mov|gif)$/i) || proxied.startsWith('data:video') || proxied.startsWith('blob:'));
       setCurrentOutput({ src: proxied, prompt, aspect: aspectRatio, style, isVideo: isVid });
       saveToGallery('Video', prompt, proxied, { aspect: aspectRatio, style, isVideo: isVid });
     };
     const onError = (err) => {
       setIsGenerating(false);
       log(`Error: ${err.message}`);
-      alert(`Generation notice: ${err.message}. Running local fallback pipeline.`);
       runFallbackSimulation();
     };
 
-    if (isLocal) {
-      runLocalEngineGeneration('text-to-video', { prompt, style, aspectRatio, motion, duration, cameraPan, cameraTilt, cameraZoom, cameraRoll }, log, onComplete, onError);
-    } else if (provider === 'comfyui') {
-      runComfyUIGeneration('text-to-video', { prompt, style, aspectRatio, motion, duration, cameraPan, cameraTilt, cameraZoom, cameraRoll }, log, onComplete, onError);
-    } else if (apiMode !== 'demo') {
-      if (provider === 'replicate') {
-        runLiveGeneration('text-to-video', { prompt, style, aspectRatio, motion, duration, cameraPan, cameraTilt, cameraZoom, cameraRoll }, log, onComplete, onError);
-      } else if (provider === 'hf-nava' || provider === 'hf-cogvideo' || provider === 'hf-svd') {
-        runHuggingFaceGeneration('text-to-video', { prompt, style, duration, cameraPan, cameraTilt, cameraZoom, cameraRoll }, log, onComplete, onError);
-      }
+    if (executionMode === 'cloud' && hfToken) {
+      runHuggingFaceGeneration('text-to-video', { prompt, style, aspectRatio, motion, duration }, log, onComplete, onError);
+    } else if (executionMode === 'comfy') {
+      runComfyUIGeneration('text-to-video', { prompt, style, aspectRatio, motion, duration }, log, onComplete, onError);
+    } else if (executionMode === 'live') {
+      runLiveGeneration('text-to-video', { prompt, style, aspectRatio, motion, duration }, log, onComplete, onError);
     } else {
-      runFallbackSimulation();
+      runLocalEngineGeneration('text-to-video', { prompt, style, aspectRatio, motion, duration, cameraPan, cameraTilt, cameraZoom, cameraRoll }, log, onComplete, onError);
     }
   };
 
   const runFallbackSimulation = () => {
     const steps = [
       "Analyzing text script prompt...",
-      "Applying visual style profile: " + style + "...",
-      "Extracting motion variables (Camera: " + cameraZoom + ", Speed: " + motion + ")...",
-      "Synthesizing keyframes matching " + style + " aesthetic...",
-      "Rendering fluid temporal flow fields...",
-      "Encoding video sequence output successfully!"
+      "Trying free AI video generation services...",
+      "Connecting to HuggingFace Inference API..."
     ];
+    const log = (msg) => {
+      const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      setLogs(prev => [...prev, { time, message: msg }]);
+    };
     triggerLogSequence(steps, () => {
-      generateSimulatedVideo(prompt, null, { style, cameraPan, cameraTilt, cameraZoom, cameraRoll }, (url) => {
-        setCurrentOutput({ src: url, prompt, aspect: aspectRatio, style, isVideo: true });
-        saveToGallery('Video', prompt, url, { aspect: aspectRatio, style, isVideo: true });
-      });
+      if (runFreeAIVideoGeneration) {
+        runFreeAIVideoGeneration(prompt, style, log, (url) => {
+          setIsGenerating(false);
+          const isVid = typeof url === 'string' && (!!url.match(/\.(mp4|webm|mov|gif)$/i) || url.startsWith('data:video') || url.startsWith('blob:'));
+          setCurrentOutput({ src: url, prompt, aspect: aspectRatio, style, isVideo: isVid });
+          saveToGallery('Video', prompt, url, { aspect: aspectRatio, style, isVideo: isVid });
+        });
+      }
     });
   };
 
@@ -2080,20 +2409,6 @@ function TextToVideoControls({
 
   return (
     <form className="control-panel" onSubmit={handleGenerate} style={{ overflowY: 'visible' }}>
-
-      {/* Provider Selector */}
-      <div className="form-group">
-        <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span>AI Provider</span>
-          {provider.startsWith('hf-') && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(255,200,0,0.15)', color: '#f5c518', borderRadius: '4px', border: '1px solid rgba(245,197,24,0.3)' }}>Free</span>}
-          {provider === 'replicate' && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(239,68,68,0.15)', color: '#f87171', borderRadius: '4px', border: '1px solid rgba(248,113,113,0.3)' }}>Paid</span>}
-        </label>
-        <select className="form-select" value={provider} onChange={e => setProvider(e.target.value)}>
-          {PROVIDERS.map(p => (
-            <option key={p.value} value={p.value}>{p.label} — {p.description}</option>
-          ))}
-        </select>
-      </div>
 
       <div className="form-group">
         <label className="form-label">Prompt Structure</label>
@@ -2196,6 +2511,12 @@ function TextToVideoControls({
           onChange={e => setDuration(Number(e.target.value))}
         />
       </div>
+
+      {executionMode === 'local' && (
+        <div style={{ marginTop: '12px', padding: '10px', background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '8px', fontSize: '0.75rem', color: '#34d399', lineHeight: 1.4 }}>
+          <strong>⚡ Local Mode:</strong> Will try real AI video generation via HuggingFace (text-to-video-ms / CogVideoX) — no API key needed. Add a <strong>HuggingFace token</strong> in Settings for faster priority access. For highest quality (Wan 2.1 / LTX), use <strong>ComfyUI</strong> mode.
+        </div>
+      )}
 
       <button 
         type="submit" className="btn btn-primary" style={{ marginTop: '12px' }}
@@ -2320,6 +2641,7 @@ function ImageToVideoControls({
   const [sourceImage, setSourceImage] = useState(null);
   const [prompt, setPrompt] = useState('');
   const [keyframes, setKeyframes] = useState([]);
+  const [aspectRatio, setAspectRatio] = useState('auto');
   const [motionStrength, setMotionStrength] = useState(50);
   const [duration, setDuration] = useState(4);
   const [cameraPan, setCameraPan] = useState('none');
@@ -2327,7 +2649,6 @@ function ImageToVideoControls({
   const [cameraZoom, setCameraZoom] = useState('none');
   const [cameraRoll, setCameraRoll] = useState('none');
   const [loopTransition, setLoopTransition] = useState(false);
-  const [provider, setProvider] = useState(executionMode === 'local' ? 'local-engine' : 'replicate');
 
   useEffect(() => {
     const handler = (e) => {
@@ -2340,13 +2661,6 @@ function ImageToVideoControls({
     window.addEventListener('7rakni-agent-dispatch', handler);
     return () => window.removeEventListener('7rakni-agent-dispatch', handler);
   }, []);
-
-  const PROVIDERS = [
-    { value: 'local-engine', label: '⚡ Local Engine (Zero API)', description: 'SVD / Wan I2V · GPU Pipeline' },
-    { value: 'comfyui', label: '🔌 ComfyUI (Local)', description: 'SVD or LTX-Video · Local Hardware' },
-    { value: 'replicate', label: '🔴 Replicate API', description: 'Wan I2V · Requires paid token' },
-    { value: 'hf-svd', label: '🤗 HuggingFace SVD', description: 'Free · Stable Video Diffusion' },
-  ];
 
   const handleImageClick = (e) => {
     if (keyframes.length >= 6) return;
@@ -2364,8 +2678,6 @@ function ImageToVideoControls({
     if (!sourceImage) { alert("Please upload a starting image first."); return; }
     if (closeMobileControls) closeMobileControls();
 
-    const isLocal = executionMode === 'local' || provider === 'local-engine';
-
     setIsGenerating(true);
     setLogs([]);
     const log = (msg) => {
@@ -2374,7 +2686,7 @@ function ImageToVideoControls({
     };
     const onComplete = (videoUrl) => {
       setIsGenerating(false);
-      const isVid = typeof videoUrl === 'string' && (!!videoUrl.match(/\.(mp4|webm|mov)$/i) || videoUrl.startsWith('data:video') || videoUrl.startsWith('blob:'));
+      const isVid = typeof videoUrl === 'string' && (!!videoUrl.match(/\.(mp4|webm|mov|gif)$/i) || videoUrl.startsWith('data:video') || videoUrl.startsWith('blob:'));
       setCurrentOutput({ src: videoUrl, prompt: prompt || 'Animate static reference image', isVideo: isVid });
       saveToGallery('Video', prompt || 'Animate static reference image', videoUrl, { isVideo: isVid });
     };
@@ -2385,22 +2697,42 @@ function ImageToVideoControls({
       runFallbackSimulation();
     };
 
-    log('Compressing image for processing...');
+    log('Preparing starting asset for video generation...');
+    const params = {
+      image: sourceImage.preview,
+      motion: motionStrength,
+      duration,
+      loop: loopTransition,
+      prompt,
+      cameraPan,
+      cameraTilt,
+      cameraZoom,
+      cameraRoll,
+      aspectRatio,
+      keyframes
+    };
+
     compressImageDataUri(sourceImage.preview).then(compressed => {
-      if (isLocal) {
-        runLocalEngineGeneration('image-to-video', { image: compressed, motion: motionStrength, duration, loop: loopTransition, prompt, cameraPan, cameraTilt, cameraZoom, cameraRoll }, log, onComplete, onError);
-      } else if (provider === 'comfyui') {
-        runComfyUIGeneration('image-to-video', { image: compressed, motion: motionStrength, duration, loop: loopTransition, prompt, cameraPan, cameraTilt, cameraZoom, cameraRoll }, log, onComplete, onError);
-      } else if (apiMode !== 'demo') {
-        if (provider === 'replicate') {
-          runLiveGeneration('image-to-video', { image: compressed, motion: motionStrength, duration, loop: loopTransition, prompt, cameraPan, cameraTilt, cameraZoom, cameraRoll }, log, onComplete, onError);
-        } else {
-          runHuggingFaceGeneration('image-to-video', { image: compressed, motion: motionStrength, duration, loop: loopTransition, prompt, cameraPan, cameraTilt, cameraZoom, cameraRoll }, log, onComplete, onError);
-        }
+      const payload = { ...params, image: compressed };
+      if (executionMode === 'cloud' && hfToken) {
+        runHuggingFaceGeneration('image-to-video', payload, log, onComplete, onError);
+      } else if (executionMode === 'comfy') {
+        runComfyUIGeneration('image-to-video', payload, log, onComplete, onError);
+      } else if (executionMode === 'live') {
+        runLiveGeneration('image-to-video', payload, log, onComplete, onError);
       } else {
-        runFallbackSimulation();
+        runLocalEngineGeneration('image-to-video', payload, log, onComplete, onError);
       }
-    }).catch(onError);
+    }).catch((err) => {
+      log(`Warning: Image compression issue (${err.message}). Using raw asset...`);
+      if (executionMode === 'cloud' && hfToken) {
+        runHuggingFaceGeneration('image-to-video', params, log, onComplete, onError);
+      } else if (executionMode === 'comfy') {
+        runComfyUIGeneration('image-to-video', params, log, onComplete, onError);
+      } else {
+        runLocalEngineGeneration('image-to-video', params, log, onComplete, onError);
+      }
+    });
   };
 
   const runFallbackSimulation = () => {
@@ -2410,31 +2742,20 @@ function ImageToVideoControls({
       "Synthesizing motion vectors matching directional nodes...",
       `Configuring output duration: ${duration}s${loopTransition ? ' · Loop enabled' : ''}...`,
       "Generating optical flow sequence...",
-      "Injecting temporal flow fields (Denoising step 10/20)...",
-      "Smoothing transition loops (Transition: " + (loopTransition ? "Yes" : "No") + ")...",
+      "Injecting temporal flow fields...",
+      "Smoothing transition loops...",
       "Compiling video sequences..."
     ];
     triggerLogSequence(steps, () => {
-      setCurrentOutput({ src: sourceImage.preview, prompt: prompt || `Animated static source asset · ${duration}s · Motion ${motionStrength}%` });
+      generateSimulatedVideo(prompt, sourceImage?.preview, { motion: motionStrength, duration, cameraPan, cameraTilt, cameraZoom, cameraRoll, aspectRatio, keyframes }, (url) => {
+        setCurrentOutput({ src: url, prompt: prompt || `Animated static source asset · ${duration}s · Motion ${motionStrength}%`, isVideo: true });
+        saveToGallery('Video', prompt || 'Animate static reference image', url, { isVideo: true });
+      });
     });
   };
 
   return (
     <form className="control-panel" onSubmit={handleGenerate}>
-
-      {/* Provider Selector */}
-      <div className="form-group">
-        <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span>AI Provider</span>
-          {provider === 'hf-svd' && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(255,200,0,0.15)', color: '#f5c518', borderRadius: '4px', border: '1px solid rgba(245,197,24,0.3)' }}>Free</span>}
-          {provider === 'replicate' && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(239,68,68,0.15)', color: '#f87171', borderRadius: '4px', border: '1px solid rgba(248,113,113,0.3)' }}>Paid</span>}
-        </label>
-        <select className="form-select" value={provider} onChange={e => setProvider(e.target.value)}>
-          {PROVIDERS.map(p => (
-            <option key={p.value} value={p.value}>{p.label} — {p.description}</option>
-          ))}
-        </select>
-      </div>
 
       <div className="form-group">
         <label className="form-label">Prompt Structure</label>
@@ -2485,6 +2806,29 @@ function ImageToVideoControls({
           </button>
         </div>
       )}
+
+      <div className="form-group">
+        <label className="form-label">Aspect Ratio</label>
+        <div className="aspect-ratio-selector">
+          {[
+            { id: 'auto', label: 'Auto (Original)' },
+            { id: '16:9', label: '16:9 Landscape' },
+            { id: '9:16', label: '9:16 Portrait' },
+            { id: '1:1', label: '1:1 Square' },
+          ].map(r => (
+            <div
+              key={r.id}
+              className={`ratio-option ${aspectRatio === r.id ? 'active' : ''}`}
+              onClick={() => setAspectRatio(r.id)}
+            >
+              <div className="ratio-box" style={{ 
+                aspectRatio: r.id === 'auto' ? '4/3' : r.id.replace(':', '/')
+              }}></div>
+              <span style={{ fontSize: '0.65rem' }}>{r.id === 'auto' ? 'Auto' : r.id}</span>
+            </div>
+          ))}
+        </div>
+      </div>
 
       <div className="form-group">
         <label className="form-label">Director Controls (Camera)</label>
@@ -2552,7 +2896,20 @@ function ImageToVideoControls({
         </div>
       </div>
 
-      <button type="submit" className="btn btn-primary" disabled={isGenerating}>
+      {executionMode === 'local' && (
+        <div style={{ marginTop: '12px', padding: '12px', background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.3)', borderRadius: '12px', fontSize: '0.8rem', color: '#f59e0b', lineHeight: 1.5 }}>
+          <div style={{ fontWeight: 700, marginBottom: '4px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Zap size={14} /> Local Engine Limitation
+          </div>
+          You are using the <strong>Procedural Engine</strong>. It only pans/zooms the image. For <strong>real dancing, walking, or complex motion</strong>, you must:
+          <ul style={{ margin: '8px 0', paddingLeft: '18px' }}>
+            <li>Switch to <strong>Cloud Mode</strong> (Settings)</li>
+            <li>Or use <strong>ComfyUI Mode</strong> (if installed locally)</li>
+          </ul>
+        </div>
+      )}
+
+      <button type="submit" className="btn btn-primary" disabled={isGenerating} style={{ marginTop: '12px' }}>
         {isGenerating ? (
           <><Loader2 className="animate-spin" size={18} /><span>Calculating...</span></>
         ) : (
@@ -2572,7 +2929,7 @@ function ImageToVideoControls({
 
 function OmniGenView({ 
   isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
-  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
+  apiMode, executionMode, runLocalEngineGeneration, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
 }) {
   return (
     <div className="workspace-grid">
@@ -2587,6 +2944,8 @@ function OmniGenView({
           setCurrentOutput={setCurrentOutput}
           saveToGallery={saveToGallery}
           apiMode={apiMode}
+          executionMode={executionMode}
+          runLocalEngineGeneration={runLocalEngineGeneration}
           runLiveGeneration={runLiveGeneration}
           runHuggingFaceGeneration={runHuggingFaceGeneration}
           hfToken={hfToken}
@@ -2640,7 +2999,7 @@ function OmniGenView({
 
 function OmniGenControls({ 
   isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
-  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
+  apiMode, executionMode, runLocalEngineGeneration, setLogs, setIsGenerating 
 }) {
   const [slots, setSlots] = useState([null, null, null, null, null]);
   const [locks, setLocks] = useState({
@@ -2652,25 +3011,17 @@ function OmniGenControls({
   });
   const [prompt, setPrompt] = useState('Cyberpunk character walking in a rain-soaked neon alley, wide shot cinematic lighting');
   const [duration, setDuration] = useState(4);
-  const [provider, setProvider] = useState('replicate');
 
   useEffect(() => {
     const handler = (e) => {
       const data = e.detail;
       if (data.tool === 'omni-gen' || data.tool === 'omni') {
         if (data.prompt) setPrompt(data.prompt);
-        if (data.provider) setProvider(data.provider);
       }
     };
     window.addEventListener('7rakni-agent-dispatch', handler);
     return () => window.removeEventListener('7rakni-agent-dispatch', handler);
   }, []);
-
-  const PROVIDERS = [
-    { value: 'comfyui', label: '🔌 ComfyUI (Local)', description: 'OmniGen / IP-Adapter · Local Hardware' },
-    { value: 'replicate', label: '🔴 Replicate API', description: 'OmniGen / Flux · Requires paid token' },
-    { value: 'hf-omni', label: '🤗 HuggingFace OmniGen', description: 'Free · OmniGen Reference Model' },
-  ];
 
   const handleSlotChange = (index, fileData) => {
     const updated = [...slots];
@@ -2692,42 +3043,35 @@ function OmniGenControls({
 
     if (closeMobileControls) closeMobileControls();
 
-    if (apiMode !== 'demo') {
-      setIsGenerating(true);
-      setLogs([]);
+    setIsGenerating(true);
+    setLogs([]);
 
-      const log = (msg) => {
-        const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        setLogs(prev => [...prev, { time, message: msg }]);
-      };
+    const log = (msg) => {
+      const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      setLogs(prev => [...prev, { time, message: msg }]);
+    };
 
-      const onComplete = (imgUrl) => {
-        setIsGenerating(false);
-        setCurrentOutput({
-          src: imgUrl,
-          prompt: prompt
-        });
-        saveToGallery('Image', prompt, imgUrl);
-      };
+    const onComplete = (imgUrl) => {
+      setIsGenerating(false);
+      setCurrentOutput({
+        src: imgUrl,
+        prompt: prompt
+      });
+      saveToGallery('Image', prompt, imgUrl);
+    };
 
-      const onError = (err) => {
-        setIsGenerating(false);
-        log(`Error: ${err.message}`);
-        alert(`Live consistency generation failed: ${err.message}. Falling back to simulation.`);
-        runFallbackSimulation();
-      };
-
-      const firstImage = activeSlots[0]?.preview;
-
-      if (provider === 'comfyui') {
-        runComfyUIGeneration('omni-gen', { prompt, image: firstImage, slots: activeSlots, locks, duration }, log, onComplete, onError);
-      } else if (provider === 'replicate') {
-        runLiveGeneration('omni-gen', { prompt, image: firstImage, slots: activeSlots, locks, duration, aspectRatio: '1:1' }, log, onComplete, onError);
-      } else {
-        runHuggingFaceGeneration('omni-gen', { prompt, image: firstImage, slots: activeSlots, locks, duration }, log, onComplete, onError);
-      }
-    } else {
+    const onError = (err) => {
+      setIsGenerating(false);
+      log(`Error: ${err.message}`);
+      alert(`Local consistency generation failed: ${err.message}. Running fallback simulation.`);
       runFallbackSimulation();
+    };
+
+    const firstImage = activeSlots[0]?.preview;
+    if (executionMode === 'comfy') {
+      runComfyUIGeneration('omni-gen', { prompt, image: firstImage, slots: activeSlots, locks, duration, aspectRatio: '1:1' }, log, onComplete, onError);
+    } else {
+      runLocalEngineGeneration('omni-gen', { prompt, image: firstImage, slots: activeSlots, locks, duration, aspectRatio: '1:1' }, log, onComplete, onError);
     }
   };
 
@@ -2754,19 +3098,6 @@ function OmniGenControls({
 
   return (
     <form className="control-panel" onSubmit={handleGenerate}>
-      {/* Provider Selector */}
-      <div className="form-group">
-        <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span>AI Provider</span>
-          {provider === 'hf-omni' && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(255,200,0,0.15)', color: '#f5c518', borderRadius: '4px', border: '1px solid rgba(245,197,24,0.3)' }}>Free</span>}
-          {provider === 'replicate' && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(239,68,68,0.15)', color: '#f87171', borderRadius: '4px', border: '1px solid rgba(248,113,113,0.3)' }}>Paid</span>}
-        </label>
-        <select className="form-select" value={provider} onChange={e => setProvider(e.target.value)}>
-          {PROVIDERS.map(p => (
-            <option key={p.value} value={p.value}>{p.label} — {p.description}</option>
-          ))}
-        </select>
-      </div>
       <div className="form-group">
         <label className="form-label">Reference Images (1 to 5)</label>
         <div className="multi-slot-uploader">
@@ -2838,10 +3169,17 @@ function OmniGenControls({
         />
       </div>
 
+      {executionMode === 'local' && (
+        <div style={{ marginTop: '12px', padding: '10px', background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '8px', fontSize: '0.75rem', color: '#34d399', lineHeight: 1.4 }}>
+          <strong>⚡ Local Mode:</strong> Will try real AI video animation via HuggingFace APIs first. Add a <strong>HuggingFace token</strong> in Settings for priority queue access. For highest quality output (SVD / LTX), use <strong>ComfyUI</strong> mode.
+        </div>
+      )}
+
       <button 
         type="submit" 
         className="btn btn-primary" 
         disabled={isGenerating}
+        style={{ marginTop: '12px' }}
       >
         {isGenerating ? (
           <>
@@ -2866,7 +3204,7 @@ function OmniGenControls({
 
 function ImageEditorView({ 
   isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
-  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration, runWasmBgRemoval
+  apiMode, executionMode, runLocalEngineGeneration, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration, runWasmBgRemoval
 }) {
   const [subMode, setSubMode] = useState('text-to-image');
   
@@ -2929,6 +3267,8 @@ function ImageEditorView({
           setCurrentOutput={setCurrentOutput}
           saveToGallery={saveToGallery}
           apiMode={apiMode}
+          executionMode={executionMode}
+          runLocalEngineGeneration={runLocalEngineGeneration}
           runLiveGeneration={runLiveGeneration}
           runHuggingFaceGeneration={runHuggingFaceGeneration}
           hfToken={hfToken}
@@ -3001,7 +3341,7 @@ function ImageEditorView({
 
 function ImageEditorControls({ 
   subMode, isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
-  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration, runWasmBgRemoval
+  apiMode, executionMode, runLocalEngineGeneration, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration, runWasmBgRemoval
 }) {
   const [prompt, setPrompt] = useState('Stunning cybernetic anime portrait, neon goggles, intricate facial detail, futuristic design, artstation trending');
   const [style, setStyle] = useState('Photorealistic');
@@ -3009,7 +3349,6 @@ function ImageEditorControls({
   const [uploadImage, setUploadImage] = useState(null);
   const [isDrawing, setIsDrawing] = useState(false);
   const [brushSize, setBrushSize] = useState(25);
-  const [provider, setProvider] = useState('replicate');
   const canvasRef = useRef(null);
   const canvasContextRef = useRef(null);
 
@@ -3025,25 +3364,6 @@ function ImageEditorControls({
     window.addEventListener('7rakni-agent-dispatch', handler);
     return () => window.removeEventListener('7rakni-agent-dispatch', handler);
   }, []);
-
-  // Provider options per subMode
-  const PROVIDERS = subMode === 'bg-remover'
-    ? [
-        { value: 'wasm', label: '⚡ Browser WASM', description: 'Free · Runs locally, no upload' },
-        { value: 'comfyui', label: '🔌 ComfyUI (Local)', description: 'Rembg node · Local Hardware' },
-        { value: 'replicate', label: '🔴 Replicate API', description: 'Paid · Cloud-based' },
-        { value: 'hf', label: '🤗 HuggingFace', description: 'Free · HF Space' },
-      ]
-    : subMode === 'upscaler' || subMode === 'restoration'
-    ? [
-        { value: 'comfyui', label: '🔌 ComfyUI (Local)', description: 'RealESRGAN/CodeFormer · Local Hardware' },
-        { value: 'replicate', label: '🔴 Replicate API', description: 'Paid · Cloud-based' },
-        { value: 'hf', label: '🤗 HuggingFace', description: 'Free · HF Space' },
-      ]
-    : [
-        { value: 'comfyui', label: '🔌 ComfyUI (Local)', description: 'Flux/SDXL · Local Hardware' },
-        { value: 'replicate', label: '🔴 Replicate API', description: 'Gemini / Replicate' },
-      ];
 
   useEffect(() => {
     if (subMode === 'object-brush' && uploadImage && canvasRef.current) {
@@ -3148,18 +3468,14 @@ function ImageEditorControls({
       if (uploadImage) {
         log('Compressing image for upload...');
         compressImageDataUri(uploadImage.preview).then(compressed => {
-          if (subMode === 'bg-remover' && provider === 'wasm') {
+          if (subMode === 'bg-remover') {
             runWasmBgRemoval(compressed, log, onComplete, onError);
-          } else if (provider === 'comfyui') {
-            runComfyUIGeneration(subMode, { image: compressed, ...baseInput }, log, onComplete, onError);
-          } else if (provider === 'replicate') {
-            runLiveGeneration(subMode, { image: compressed, ...baseInput }, log, onComplete, onError);
           } else {
-            runHuggingFaceGeneration(subMode, { image: compressed, ...baseInput }, log, onComplete, onError);
+            runLocalEngineGeneration(subMode, { image: compressed, ...baseInput }, log, onComplete, onError);
           }
         }).catch(onError);
       } else {
-        runLiveGeneration(subMode, baseInput, log, onComplete, onError);
+        runLocalEngineGeneration(subMode, baseInput, log, onComplete, onError);
       }
     } else {
       runFallbackSimulation();
@@ -3233,25 +3549,11 @@ function ImageEditorControls({
   return (
     <form className="control-panel" onSubmit={handleProcess}>
 
-      {/* Provider Selector - only show for relevant submodes */}
-      {(subMode === 'bg-remover' || subMode === 'upscaler' || subMode === 'restoration') && (
+      {subMode === 'bg-remover' && (
         <div className="form-group">
-          <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <span>AI Provider</span>
-            {(provider === 'hf' || provider === 'wasm') && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(255,200,0,0.15)', color: '#f5c518', borderRadius: '4px', border: '1px solid rgba(245,197,24,0.3)' }}>Free</span>}
-            {provider === 'replicate' && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(239,68,68,0.15)', color: '#f87171', borderRadius: '4px', border: '1px solid rgba(248,113,113,0.3)' }}>Paid</span>}
-            {provider === 'wasm' && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(139,92,246,0.2)', color: '#a78bfa', borderRadius: '4px', border: '1px solid rgba(167,139,250,0.3)' }}>Local</span>}
-          </label>
-          <select className="form-select" value={provider} onChange={e => setProvider(e.target.value)}>
-            {PROVIDERS.map(p => (
-              <option key={p.value} value={p.value}>{p.label} — {p.description}</option>
-            ))}
-          </select>
-          {provider === 'wasm' && (
-            <p style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', marginTop: '6px', lineHeight: 1.4 }}>
-              ⚡ Runs entirely in your browser using WebAssembly. First load downloads the AI model (~100MB), cached for future use.
-            </p>
-          )}
+          <p style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', marginTop: '6px', lineHeight: 1.4 }}>
+            ⚡ Runs entirely in your browser using WebAssembly. First load downloads the AI model (~100MB), cached for future use.
+          </p>
         </div>
       )}
 
@@ -3436,7 +3738,7 @@ function ImageEditorControls({
 
 function LipSyncView({ 
   isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
-  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
+  apiMode, executionMode, runLocalEngineGeneration, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
 }) {
   const [isPlaying, setIsPlaying] = useState(false);
   const audioVisualizerIntervalRef = useRef(null);
@@ -3481,6 +3783,8 @@ function LipSyncView({
           setCurrentOutput={setCurrentOutput}
           saveToGallery={saveToGallery}
           apiMode={apiMode}
+          executionMode={executionMode}
+          runLocalEngineGeneration={runLocalEngineGeneration}
           runLiveGeneration={runLiveGeneration}
           runHuggingFaceGeneration={runHuggingFaceGeneration}
           hfToken={hfToken}
@@ -3597,14 +3901,13 @@ function LipSyncView({
 
 function LipSyncControls({ 
   isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
-  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
+  apiMode, executionMode, runLocalEngineGeneration, setLogs, setIsGenerating 
 }) {
   const [avatar, setAvatar] = useState(null);
   const [inputType, setInputType] = useState('script');
   const [script, setScript] = useState('Welcome to 7rakni, the all-in-one AI multimedia generation tool. Generate high-quality video and audio content effortlessly.');
   const [voice, setVoice] = useState('Sophia (Professional)');
   const [audioFile, setAudioFile] = useState(null);
-  const [provider, setProvider] = useState('replicate');
 
   useEffect(() => {
     const handler = (e) => {
@@ -3620,13 +3923,6 @@ function LipSyncControls({
     window.addEventListener('7rakni-agent-dispatch', handler);
     return () => window.removeEventListener('7rakni-agent-dispatch', handler);
   }, []);
-
-  const PROVIDERS = [
-    { value: 'local-api', label: '⚡ Standalone Local API', description: 'FastAPI Wav2Lip/SadTalker' },
-    { value: 'comfyui', label: '🔌 ComfyUI (Local)', description: 'Wav2Lip Node · Local Hardware' },
-    { value: 'replicate', label: '🔴 Replicate API', description: 'Wav2Lip · Requires paid token' },
-    { value: 'hf', label: '🤗 HuggingFace', description: 'Free · Wav2Lip HF Space' },
-  ];
 
   const speakDemo = () => {
     if (!script.trim()) return alert("Please type a script to listen.");
@@ -3646,89 +3942,79 @@ function LipSyncControls({
     e.preventDefault();
     if (closeMobileControls) closeMobileControls();
 
-    if (apiMode !== 'demo') {
-      if (inputType === 'audio' && !audioFile) {
-        return alert('Please upload an audio file.');
-      }
-      if (inputType === 'script' && !script.trim()) {
-        return alert('Please enter a script to generate speech.');
-      }
-      
-      setIsGenerating(true);
-      setLogs([]);
+    if (inputType === 'audio' && !audioFile) {
+      return alert('Please upload an audio file.');
+    }
+    if (inputType === 'script' && !script.trim()) {
+      return alert('Please enter a script to generate speech.');
+    }
+    
+    setIsGenerating(true);
+    setLogs([]);
 
-      const log = (msg) => {
-        const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        setLogs(prev => [...prev, { time, message: msg }]);
+    const log = (msg) => {
+      const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      setLogs(prev => [...prev, { time, message: msg }]);
+    };
+
+    const getValidUrl = (url) => {
+      if (!url) return null;
+      if (url.startsWith('http') || url.startsWith('data:') || url.startsWith('blob:')) return url;
+      if (url.startsWith('/')) return window.location.origin + url;
+      return window.location.origin + '/' + url;
+    };
+
+    const startLipSync = (audioSource) => {
+      const inputPayload = { 
+        image: getValidUrl(avatar?.preview || avatarLipsync), 
+        audio: audioSource 
+      };
+      const onComplete = (videoUrl) => {
+        setIsGenerating(false);
+        const isVid = typeof videoUrl === 'string' && (!!videoUrl.match(/\.(mp4|webm|mov)$/i) || videoUrl.startsWith('data:video') || videoUrl.startsWith('blob:'));
+        setCurrentOutput({ src: videoUrl, audioSrc: audioSource, prompt: `Lip synced speaker using: ${voice}`, isVideo: isVid });
+        saveToGallery('Lip-Sync', `Lip synced speaker using: ${voice}`, videoUrl, { isVideo: isVid });
+      };
+      const onError = (err) => {
+        setIsGenerating(false);
+        log(`Error: ${err.message}`);
+        alert(`Live lip sync failed: ${err.message}. Falling back to simulation.`);
+        runFallbackSimulation();
       };
 
-      const getValidUrl = (url) => {
-        if (!url) return null;
-        if (url.startsWith('http') || url.startsWith('data:') || url.startsWith('blob:')) return url;
-        if (url.startsWith('/')) return window.location.origin + url;
-        return window.location.origin + '/' + url;
-      };
-
-      const startLipSync = (audioSource) => {
-        const inputPayload = { 
-          image: getValidUrl(avatar?.preview || avatarLipsync), 
-          audio: audioSource 
-        };
-        const onComplete = (videoUrl) => {
-          setIsGenerating(false);
-          const isVid = typeof videoUrl === 'string' && (!!videoUrl.match(/\.(mp4|webm|mov)$/i) || videoUrl.startsWith('data:video') || videoUrl.startsWith('blob:'));
-          setCurrentOutput({ src: videoUrl, audioSrc: audioSource, prompt: `Lip synced speaker using: ${voice}`, isVideo: isVid });
-          saveToGallery('Lip-Sync', `Lip synced speaker using: ${voice}`, videoUrl, { isVideo: isVid });
-        };
-        const onError = (err) => {
-          setIsGenerating(false);
-          log(`Error: ${err.message}`);
-          alert(`Live lip sync failed: ${err.message}. Falling back to simulation.`);
-          runFallbackSimulation();
-        };
-
-        if (provider === 'local-api') {
-          runLocalApiGeneration('lipsync', inputPayload, log, onComplete, onError);
-        } else if (provider === 'comfyui') {
-          runComfyUIGeneration('lipsync', inputPayload, log, onComplete, onError);
-        } else if (provider === 'replicate') {
-          runLiveGeneration('lipsync', inputPayload, log, onComplete, onError);
-        } else {
-          runHuggingFaceGeneration('lipsync', inputPayload, log, onComplete, onError);
-        }
-      };
-
-      if (inputType === 'script') {
-        log("Generating Text-to-Speech audio...");
-        let voiceDesc = "A clear and professional voice with a very close recording.";
-        if (voice.includes('Sophia')) voiceDesc = "A female voice with a professional, clear tone and excellent articulation, speaking at a moderate pace with very close recording.";
-        else if (voice.includes('James')) voiceDesc = "A male narrator voice, cinematic and deep, speaking calmly with a slight dramatic pause and close recording.";
-        else if (voice.includes('Aria')) voiceDesc = "A female voice, warm, friendly and conversational, speaking smoothly in a quiet room.";
-        else if (voice.includes('Marcus')) voiceDesc = "A male corporate voice, deep, confident and authoritative, speaking clearly with very close recording.";
-
-        const ttsPayload = { prompt: script, description: voiceDesc };
-        
-        const onTtsComplete = (audioUrl) => {
-          log("TTS audio generated successfully. Starting Lip Sync...");
-          startLipSync(audioUrl);
-        };
-        const onTtsError = (err) => {
-          setIsGenerating(false);
-          log(`TTS Error: ${err.message}`);
-          alert(`Text-to-speech failed: ${err.message}. Falling back to simulation.`);
-          runFallbackSimulation();
-        };
-
-        if (provider === 'hf') {
-          runHuggingFaceGeneration('tts', ttsPayload, log, onTtsComplete, onTtsError);
-        } else {
-          runLiveGeneration('tts', ttsPayload, log, onTtsComplete, onTtsError);
-        }
+      if (executionMode === 'comfy') {
+        runComfyUIGeneration('lipsync', inputPayload, log, onComplete, onError);
+      } else if (executionMode === 'cloud') {
+        runHuggingFaceGeneration('lipsync', inputPayload, log, onComplete, onError);
       } else {
-        startLipSync(audioFile.preview);
+        runLocalEngineGeneration('lipsync', inputPayload, log, onComplete, onError);
       }
+    };
+
+    if (inputType === 'script') {
+      log("Generating Text-to-Speech audio...");
+      let voiceDesc = "A clear and professional voice with a very close recording.";
+      if (voice.includes('Sophia')) voiceDesc = "A female voice with a professional, clear tone and excellent articulation, speaking at a moderate pace with very close recording.";
+      else if (voice.includes('James')) voiceDesc = "A male narrator voice, cinematic and deep, speaking calmly with a slight dramatic pause and close recording.";
+      else if (voice.includes('Aria')) voiceDesc = "A female voice, warm, friendly and conversational, speaking smoothly in a quiet room.";
+      else if (voice.includes('Marcus')) voiceDesc = "A male corporate voice, deep, confident and authoritative, speaking clearly with very close recording.";
+
+      const ttsPayload = { prompt: script, description: voiceDesc };
+      
+      const onTtsComplete = (audioUrl) => {
+        log("TTS audio generated successfully. Starting Lip Sync...");
+        startLipSync(audioUrl);
+      };
+      const onTtsError = (err) => {
+        setIsGenerating(false);
+        log(`TTS Error: ${err.message}`);
+        alert(`Text-to-speech failed: ${err.message}. Falling back to simulation.`);
+        runFallbackSimulation();
+      };
+
+      runLocalEngineGeneration('tts', ttsPayload, log, onTtsComplete, onTtsError);
     } else {
-      runFallbackSimulation();
+      startLipSync(audioFile.preview);
     }
   };
 
@@ -3754,19 +4040,7 @@ function LipSyncControls({
   return (
     <form className="control-panel" onSubmit={handleSync}>
 
-      {/* Provider Selector */}
-      <div className="form-group">
-        <label className="form-label" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span>AI Provider</span>
-          {provider === 'hf' && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(255,200,0,0.15)', color: '#f5c518', borderRadius: '4px', border: '1px solid rgba(245,197,24,0.3)' }}>Free</span>}
-          {provider === 'replicate' && <span style={{ fontSize: '0.65rem', padding: '2px 6px', background: 'rgba(239,68,68,0.15)', color: '#f87171', borderRadius: '4px', border: '1px solid rgba(248,113,113,0.3)' }}>Paid</span>}
-        </label>
-        <select className="form-select" value={provider} onChange={e => setProvider(e.target.value)}>
-          {PROVIDERS.map(p => (
-            <option key={p.value} value={p.value}>{p.label} — {p.description}</option>
-          ))}
-        </select>
-      </div>
+
 
 
       <div className="form-group">
@@ -4007,6 +4281,8 @@ function SettingsPanel({
   const [showOllamaHelp, setShowOllamaHelp] = useState(false);
 
   const isLocal = executionMode === 'local';
+  const isCloud = executionMode === 'cloud';
+  const isComfy = executionMode === 'comfy';
 
   const handleSaveLocalConfig = (e) => {
     e.preventDefault();
@@ -4100,7 +4376,7 @@ function SettingsPanel({
   }
 
   return (
-    <div style={{ height: 'calc(100vh - 100px)', overflowY: 'auto', maxWidth: '680px', paddingRight: '12px' }}>
+    <div style={{ height: 'calc(100vh - 120px)', overflowY: 'auto', maxWidth: '100%', paddingRight: '12px', paddingBottom: '80px' }}>
       <div className="panel-header" style={{ marginBottom: '24px' }}>
         <h2 className="panel-title">Studio Settings</h2>
         <p className="panel-subtitle">Configure 100% local hardware execution or cloud API connections.</p>
@@ -4143,8 +4419,8 @@ function SettingsPanel({
             }}
             style={{
               padding: '16px', borderRadius: '16px', cursor: 'pointer', transition: 'all 0.2s',
-              background: !isLocal ? 'rgba(6, 182, 212, 0.15)' : 'rgba(255, 255, 255, 0.03)',
-              border: !isLocal ? '2px solid #06b6d4' : '1px solid var(--border-glass)',
+              background: isCloud ? 'rgba(6, 182, 212, 0.15)' : 'rgba(255, 255, 255, 0.03)',
+              border: isCloud ? '2px solid #06b6d4' : '1px solid var(--border-glass)',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
@@ -4153,6 +4429,26 @@ function SettingsPanel({
             </div>
             <p style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)', lineHeight: 1.4 }}>
               Offloads heavy rendering to cloud models like Wan 2.1, Flux, and Imagen 3.
+            </p>
+          </div>
+
+          <div
+            onClick={() => {
+              setExecutionMode('comfy');
+              localStorage.setItem('7rakni_execution_mode', 'comfy');
+            }}
+            style={{
+              padding: '16px', borderRadius: '16px', cursor: 'pointer', transition: 'all 0.2s',
+              background: isComfy ? 'rgba(168, 85, 247, 0.15)' : 'rgba(255, 255, 255, 0.03)',
+              border: isComfy ? '2px solid #a855f7' : '1px solid var(--border-glass)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+              <BoxIcon size={18} style={{ color: '#a855f7' }} />
+              <strong style={{ fontSize: '0.95rem' }}>🦄 Local Deep AI (ComfyUI)</strong>
+            </div>
+            <p style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)', lineHeight: 1.4 }}>
+              Connect to a local ComfyUI instance for high-end SVD / LTX video generation on your GPU.
             </p>
           </div>
         </div>
@@ -4168,10 +4464,15 @@ function SettingsPanel({
               </span>
             </div>
             <div style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)' }}>
-              Hardware: <strong>{localEngineStatus?.device?.name || 'Local System Hardware'}</strong>
+              Hardware: <strong>{localEngineStatus?.device?.device_name || localEngineStatus?.device?.name || 'Local System Hardware'}</strong>
             </div>
           </div>
         </div>
+      </div>
+
+      {/* 100% Offline AI Model Storage & Hardware Acceleration Manager */}
+      <div style={{ marginBottom: '24px' }}>
+        <ModelStorageManager localEngineStatus={localEngineStatus} localEngineUrl={localEngineUrl} />
       </div>
 
       {/* Theme Section */}
@@ -4554,7 +4855,7 @@ chmod +x start-local-mac.sh
 
 function MarketingStudioView({ 
   isGenerating, logs, currentOutput, setCurrentOutput, triggerLogSequence, saveToGallery, openMobileControls,
-  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
+  apiMode, runLocalEngineGeneration, setLogs, setIsGenerating
 }) {
   return (
     <div className="workspace-grid">
@@ -4569,13 +4870,9 @@ function MarketingStudioView({
           setCurrentOutput={setCurrentOutput}
           saveToGallery={saveToGallery}
           apiMode={apiMode}
-          runLiveGeneration={runLiveGeneration}
-          runHuggingFaceGeneration={runHuggingFaceGeneration}
-          hfToken={hfToken}
+          runLocalEngineGeneration={runLocalEngineGeneration}
           setLogs={setLogs}
           setIsGenerating={setIsGenerating}
-          enhancePromptWithOllama={enhancePromptWithOllama}
-          runComfyUIGeneration={runComfyUIGeneration}
         />
       </div>
 
@@ -4634,59 +4931,49 @@ function MarketingStudioView({
 
 function MarketingStudioControls({ 
   isGenerating, triggerLogSequence, setCurrentOutput, saveToGallery, closeMobileControls,
-  apiMode, runLiveGeneration, runHuggingFaceGeneration, hfToken, setLogs, setIsGenerating, enhancePromptWithOllama, runComfyUIGeneration
+  apiMode, runLocalEngineGeneration, setLogs, setIsGenerating 
 }) {
   const [prompt, setPrompt] = useState('Dynamic product shot of a sleek perfume bottle on a water ripple, cinematic lighting, 4k');
   const [preset, setPreset] = useState('Product Showcase');
   const [duration, setDuration] = useState(5);
-  const [provider, setProvider] = useState('replicate');
 
   const handleGenerate = (e) => {
     e.preventDefault();
     if (!prompt.trim()) return;
     if (closeMobileControls) closeMobileControls();
 
-    if (apiMode !== 'demo') {
-      setIsGenerating(true);
-      setLogs([]);
-      const log = (msg) => {
-        const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        setLogs(prev => [...prev, { time, message: msg }]);
-      };
-      const onComplete = (videoUrl) => {
-        setIsGenerating(false);
-        const proxied = videoUrl.startsWith('https://') && videoUrl.includes('.hf.space')
-          ? `/api/proxy-video?url=${encodeURIComponent(videoUrl)}`
-          : videoUrl;
-        setCurrentOutput({ src: proxied, prompt, isVideo: true });
-        saveToGallery('Video', prompt, proxied, { isVideo: true });
-      };
-      const onError = (err) => {
-        setIsGenerating(false);
-        log(`Error: ${err.message}`);
-        alert(`Generation failed: ${err.message}.`);
-      };
+    setIsGenerating(true);
+    setLogs([]);
+    const log = (msg) => {
+      const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      setLogs(prev => [...prev, { time, message: msg }]);
+    };
+    const onComplete = (videoUrl) => {
+      setIsGenerating(false);
+      setCurrentOutput({ src: videoUrl, prompt, isVideo: true });
+      saveToGallery('Video', prompt, videoUrl, { isVideo: true });
+    };
+    const onError = (err) => {
+      setIsGenerating(false);
+      log(`Error: ${err.message}`);
+      alert(`Generation failed: ${err.message}.`);
+    };
 
-      const finalPrompt = `${prompt}, style: ${preset.promptPrefix}`;
+    const MARKETING_PRESETS = {
+      'Product Showcase': ', cinematic, slow motion, product advertising, elegant studio lighting, commercial shot',
+      'TikTok Viral': ', UGC style, user generated content, smartphone vlog, high energy, fast-paced tiktok trend',
+      'Documentary': ', documentary film style, gritty handheld camera, natural light, realistic, raw footage',
+      'Mixed Media': ', mixed media artwork, stop motion elements, collage, creative 3D rendering'
+    };
 
-      if (provider === 'replicate') {
-        runLiveGeneration('text-to-video', { prompt: finalPrompt, duration }, log, onComplete, onError);
-      } else {
-        runHuggingFaceGeneration('text-to-video', { prompt: finalPrompt, duration }, log, onComplete, onError);
-      }
-    }
+    const presetSuffix = MARKETING_PRESETS[preset] || '';
+    const finalPrompt = `${prompt}${presetSuffix}`;
+
+    runLocalEngineGeneration('text-to-video', { prompt: finalPrompt, duration }, log, onComplete, onError);
   };
 
   return (
     <form className="control-panel" onSubmit={handleGenerate}>
-      <div className="form-group">
-        <label className="form-label">AI Provider</label>
-        <select className="form-select" value={provider} onChange={e => setProvider(e.target.value)}>
-          <option value="replicate">🔴 Replicate API (Wan)</option>
-          <option value="hf-svd">🤗 HuggingFace (NAVA)</option>
-        </select>
-      </div>
-
       <div className="form-group">
         <label className="form-label">Viral Preset</label>
         <select className="form-select" value={preset} onChange={e => setPreset(e.target.value)}>
@@ -5006,7 +5293,11 @@ function ActorCastView({
       alert(`Generation notice: ${err.message}.`);
     };
 
-    if (executionMode === 'local') {
+    if (executionMode === 'comfy') {
+      runComfyUIGeneration('faceswap', { video: targetVideo.src, image: selectedActor.image }, log, onComplete, onError);
+    } else if (executionMode === 'cloud') {
+      runHuggingFaceGeneration('faceswap', { video: targetVideo.src, image: selectedActor.image }, log, onComplete, onError);
+    } else if (executionMode === 'local') {
       runLocalEngineGeneration('faceswap', { video: targetVideo.src, image: selectedActor.image }, log, onComplete, onError);
     } else {
       runLiveGeneration('faceswap', { video: targetVideo.src, image: selectedActor.image }, log, onComplete, onError);

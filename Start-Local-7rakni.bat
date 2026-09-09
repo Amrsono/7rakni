@@ -1,4 +1,5 @@
 @echo off
+cd /d "%~dp0"
 title 7rakni - 100% Local AI Studio
 color 0B
 

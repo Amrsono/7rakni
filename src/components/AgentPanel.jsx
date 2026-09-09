@@ -209,7 +209,7 @@ function renderMarkdown(text) {
 
 export default function AgentPanel({ isOpen, onClose, activeTab, currentOutput, geminiKey, onDispatch }) {
   // ── Backend state ──────────────────────────────────────────────────────────
-  const [backend, setBackend] = useState('gemini');
+  const [backend, setBackend] = useState('webllm');
   const [ollamaModel, setOllamaModel] = useState('llama3.2');
   const [webllmModel, setWebllmModel] = useState(WEBLLM_MODELS[0].id);
   const [ollamaModels, setOllamaModels] = useState([]);
@@ -232,7 +232,7 @@ export default function AgentPanel({ isOpen, onClose, activeTab, currentOutput, 
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
-      content: "Hey! I'm your 7rakni AI Director 🎬 Tell me what you want to create — a cinematic video, an image, a lip-synced avatar — and I'll set it all up for you. What's your vision?",
+      content: "Hey! I'm your **Offline AI Director** 🎬 I run entirely on your computer's hardware. Tell me what you want to create — a cinematic video, an image, or a lip-synced avatar — and I'll help you build it! What's your vision?",
       id: 0
     }
   ]);

@@ -28,3 +28,26 @@ dist-ssr
 .env.production
 local_outputs/
 *.mp4
+
+# Python & Build Cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Executables & Native Distribution Binaries (>100MB blocked by GitHub)
+*.exe
+*.spec
+*.zip
+dist-electron/
+build/
+src-tauri/target/
+src-tauri/binaries/
+
+# Logs & temporary test media
+*.log
+engine_log.txt
+sidecar_log.txt
+test_audio.wav
+test_faceswap.png
+test_image.png
+.artifacts/

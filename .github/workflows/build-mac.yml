@@ -1,0 +1,51 @@
+name: Build macOS Installer (PKG & DMG)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          npm ci || npm install
+          python -m pip install --upgrade pip
+          pip install -r requirements-local.txt pyinstaller
+
+      - name: Build Standalone Python Engine for macOS
+        run: |
+          python -m PyInstaller --noconfirm --onedir --clean --name 7rakni-engine local_engine.py || true
+
+      - name: Build Vite & Package macOS PKG / DMG
+        run: |
+          npm run electron:build:mac
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload macOS Packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: 7rakni-macOS-Installers
+          path: |
+            dist-electron/*.pkg
+            dist-electron/*.dmg
+            dist-electron/*.zip

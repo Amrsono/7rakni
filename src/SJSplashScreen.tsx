@@ -21,14 +21,14 @@ export default function SJSplashScreen({ onFinished, duration = 2000 }: SJSplash
       const pct = Math.min(100, Math.floor((elapsed / duration) * 100));
       setProgress(pct);
 
-      if (pct < 30) {
+      if (pct < 20) {
         setStatusText('Initializing Neural Engine...');
-      } else if (pct < 60) {
-        setStatusText('Loading AI Motion Models...');
-      } else if (pct < 90) {
-        setStatusText('Preparing Creative Canvas...');
+      } else if (pct < 50) {
+        setStatusText('Starting Local AI Services (Port 8000)...');
+      } else if (pct < 80) {
+        setStatusText('Verifying Backend Link...');
       } else {
-        setStatusText('Ready! Welcome to 7rakni');
+        setStatusText('Pro Services Ready!');
       }
 
       if (pct >= 100 && !hasCompleted) {

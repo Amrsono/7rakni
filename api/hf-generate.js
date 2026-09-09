@@ -199,13 +199,17 @@ export default async function handler(req, res) {
             finalPrompt += `, cinematic camera movement: ${cameraOpts.join(', ')}`;
         }
 
+        const isPortrait = input.aspectRatio === '9:16';
+        const hfHeight = isPortrait ? 704 : 512;
+        const hfWidth = isPortrait ? 512 : 704;
+
         args = [
-          finalPrompt, // prompt
+          finalPrompt,        // prompt
           'worst quality, inconsistent motion, blurry, jittery, distorted', // negative_prompt
           imageFileHandle,    // input_image_filepath — handled by Gradio client
-          null,               // input_video_filepath
-          512,                // height_ui
-          704,                // width_ui
+          "",                 // input_video_filepath (empty string for Gradio Textbox)
+          hfHeight,           // height_ui
+          hfWidth,            // width_ui
           'image-to-video',   // mode
           hfDuration,         // duration_ui (0.3–8.5s)
           9,                  // ui_frames_to_use
